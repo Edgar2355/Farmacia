@@ -25,7 +25,6 @@ jobs:
 
       - name: Instalar dependencias del proyecto
         run: |
-          python -m pip install --only-binary :all: --upgrade pip
           python -m pip install --only-binary :all: -r requirements.txt
 
       - name: Verificar compilación de todos los módulos Python
