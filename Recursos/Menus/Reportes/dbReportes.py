@@ -1,5 +1,8 @@
 from ...conexion import conectar
 from ...Servicios.contexto_sucursal import obtener_sucursal
+from ...Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.reportes")
 
 
 class dbReportes:
@@ -11,9 +14,6 @@ class dbReportes:
         self.sucursal = obtener_sucursal()
         return self.sucursal.get("id", 0)
 
-    # =========================
-    # CLIENTES POR CIUDAD
-    # =========================
     def clientes_por_ciudad(self):
         con = None
         try:
@@ -31,73 +31,147 @@ class dbReportes:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error clientes_por_ciudad:", e)
+            logger.error("Error clientes_por_ciudad: %s", e)
             return []
         finally:
             if con:
                 con.close()
 
-    # =========================
-    # VENTAS POR FECHA
-    # =========================
-    def ventas_por_fecha(self):
+    def ventas_por_fecha(self, fecha_inicio=None, fecha_fin=None):
         con = None
         try:
             con = conectar()
             cursor = con.cursor(dictionary=True)
-            cursor.execute(
-                """
+            sql = """
                 SELECT
                     DATE(fecha) AS fecha,
                     COUNT(DISTINCT id) AS num_ventas,
                     SUM(total) AS total
                 FROM ventas
                 WHERE sucursal_id = %s
-                GROUP BY DATE(fecha)
-                ORDER BY fecha DESC
-                """,
-                (self._sucursal_id(),),
-            )
+            """
+            params = [self._sucursal_id()]
+            if fecha_inicio:
+                sql += " AND DATE(fecha) >= %s"
+                params.append(fecha_inicio)
+            if fecha_fin:
+                sql += " AND DATE(fecha) <= %s"
+                params.append(fecha_fin)
+            sql += " GROUP BY DATE(fecha) ORDER BY fecha DESC"
+            cursor.execute(sql, tuple(params))
             return cursor.fetchall()
         except Exception as e:
-            print("Error ventas_por_fecha:", e)
+            logger.error("Error ventas_por_fecha: %s", e)
             return []
         finally:
             if con:
                 con.close()
 
-    # =========================
-    # COMPRAS POR FECHA
-    # =========================
-    def compras_por_fecha(self):
+    def compras_por_fecha(self, fecha_inicio=None, fecha_fin=None):
         con = None
         try:
             con = conectar()
             cursor = con.cursor(dictionary=True)
-            cursor.execute(
-                """
+            sql = """
                 SELECT
                     DATE(fecha) AS fecha,
                     COUNT(DISTINCT id) AS num_compras,
                     SUM(precio_compra * cantidad) AS total
                 FROM compras
                 WHERE sucursal_id = %s
-                GROUP BY DATE(fecha)
-                ORDER BY fecha DESC
-                """,
-                (self._sucursal_id(),),
-            )
+            """
+            params = [self._sucursal_id()]
+            if fecha_inicio:
+                sql += " AND DATE(fecha) >= %s"
+                params.append(fecha_inicio)
+            if fecha_fin:
+                sql += " AND DATE(fecha) <= %s"
+                params.append(fecha_fin)
+            sql += " GROUP BY DATE(fecha) ORDER BY fecha DESC"
+            cursor.execute(sql, tuple(params))
             return cursor.fetchall()
         except Exception as e:
-            print("Error compras_por_fecha:", e)
+            logger.error("Error compras_por_fecha: %s", e)
             return []
         finally:
             if con:
                 con.close()
 
-    # =========================
-    # FACTURAS MAYORES VENTAS (AGRUPADO POR FOLIO)
-    # =========================
+    def corte_de_caja(self, fecha_inicio=None, fecha_fin=None):
+        """
+        Genera el Corte de Caja (resumen diario de ingresos por ventas, egresos por compras,
+        tickets, unidades vendidas y balance neto) para la sucursal activa.
+        """
+        con = None
+        try:
+            con = conectar()
+            cursor = con.cursor(dictionary=True)
+            suc_id = self._sucursal_id()
+
+            sql_v = """
+                SELECT
+                    DATE(v.fecha) AS fecha,
+                    COUNT(DISTINCT v.id) AS tickets,
+                    COALESCE(SUM(v.cantidad), 0) AS unidades,
+                    COALESCE(SUM(v.total), 0) AS ingresos
+                FROM ventas v
+                WHERE v.sucursal_id = %s
+            """
+            params_v = [suc_id]
+            if fecha_inicio:
+                sql_v += " AND DATE(v.fecha) >= %s"
+                params_v.append(fecha_inicio)
+            if fecha_fin:
+                sql_v += " AND DATE(v.fecha) <= %s"
+                params_v.append(fecha_fin)
+            sql_v += " GROUP BY DATE(v.fecha)"
+            cursor.execute(sql_v, tuple(params_v))
+            ventas_dia = {str(r["fecha"]): r for r in cursor.fetchall()}
+
+            sql_c = """
+                SELECT
+                    DATE(c.fecha) AS fecha,
+                    COUNT(DISTINCT c.id) AS ordenes_compra,
+                    COALESCE(SUM(c.precio_compra * c.cantidad), 0) AS egresos
+                FROM compras c
+                WHERE c.sucursal_id = %s
+            """
+            params_c = [suc_id]
+            if fecha_inicio:
+                sql_c += " AND DATE(c.fecha) >= %s"
+                params_c.append(fecha_inicio)
+            if fecha_fin:
+                sql_c += " AND DATE(c.fecha) <= %s"
+                params_c.append(fecha_fin)
+            sql_c += " GROUP BY DATE(c.fecha)"
+            cursor.execute(sql_c, tuple(params_c))
+            compras_dia = {str(r["fecha"]): r for r in cursor.fetchall()}
+
+            fechas = sorted(set(ventas_dia.keys()) | set(compras_dia.keys()), reverse=True)
+            resultado = []
+            for f in fechas:
+                v = ventas_dia.get(f, {})
+                c = compras_dia.get(f, {})
+                ingresos = round(float(v.get("ingresos") or 0.0), 2)
+                egresos = round(float(c.get("egresos") or 0.0), 2)
+                resultado.append(
+                    {
+                        "fecha": f,
+                        "tickets": int(v.get("tickets") or 0),
+                        "unidades": int(v.get("unidades") or 0),
+                        "ingresos": ingresos,
+                        "egresos": egresos,
+                        "balance": round(ingresos - egresos, 2),
+                    }
+                )
+            return resultado
+        except Exception as e:
+            logger.error("Error corte_de_caja: %s", e)
+            return []
+        finally:
+            if con:
+                con.close()
+
     def facturas_mayores_ventas(self):
         con = None
         try:
@@ -122,15 +196,12 @@ class dbReportes:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error facturas_mayores_ventas:", e)
+            logger.error("Error facturas_mayores_ventas: %s", e)
             return []
         finally:
             if con:
                 con.close()
 
-    # =========================
-    # PRODUCTOS MÁS VENDIDOS
-    # =========================
     def productos_mas_vendidos(self):
         con = None
         try:
@@ -155,15 +226,12 @@ class dbReportes:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error productos_mas_vendidos:", e)
+            logger.error("Error productos_mas_vendidos: %s", e)
             return []
         finally:
             if con:
                 con.close()
 
-    # =========================
-    # PRODUCTOS CON STOCK CRÍTICO
-    # =========================
     def stock_critico(self, umbral=5):
         con = None
         try:
@@ -186,7 +254,7 @@ class dbReportes:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error stock_critico:", e)
+            logger.error("Error stock_critico: %s", e)
             return []
         finally:
             if con:

@@ -1,8 +1,12 @@
-# Conexión a la base de datos (Optimizado para Local + Túneles TCP Remotos como Pinggy.io)
+# Conexión a la base de datos (ACID + Optimizado para Local y Túneles TCP Pinggy.io)
 import os
 import re
 import json
 from pathlib import Path
+
+from .Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.conexion")
 
 RUTA_RECURSOS = Path(__file__).resolve().parent
 RUTA_PROYECTO = RUTA_RECURSOS.parent
@@ -30,9 +34,8 @@ _FIRMA_CONFIG_ACTIVA = None
 
 class ConexionPersistenteWrapper:
     """
-    Envuelve una conexión MySQL real para reutilizar el mismo socket TCP entre consultas.
-    Cuando los DAOs llaman a `con.close()` en su bloque `finally`, cierra los cursores
-    abiertos pero mantiene vivo el túnel TCP para que la siguiente consulta sea instantánea.
+    Envuelve una conexión MySQL con `autocommit=False` para garantizar transacciones ACID reales
+    (commit/rollback atómicos) mientras reutiliza el socket TCP entre consultas para túneles Pinggy.io.
     """
 
     def __init__(self, raw_conn):
@@ -42,6 +45,10 @@ class ConexionPersistenteWrapper:
         if kwargs.get("buffered") is None:
             kwargs["buffered"] = True
         return self._raw.cursor(*args, **kwargs)
+
+    def start_transaction(self, *args, **kwargs):
+        if not getattr(self._raw, "in_transaction", False):
+            return self._raw.start_transaction(*args, **kwargs)
 
     def commit(self):
         return self._raw.commit()
@@ -56,8 +63,8 @@ class ConexionPersistenteWrapper:
         return self._raw.ping(reconnect=reconnect, attempts=attempts, delay=delay)
 
     def close(self):
-        # No cerramos el socket subyacente en cada consulta para evitar 300-600ms de handshake en Pinggy;
-        # nos aseguramos de limpiar cualquier transacción pendiente.
+        # Mantiene vivo el socket TCP pero revierte cualquier transacción sin confirmar
+        # y libera el snapshot REPEATABLE READ para que el siguiente SELECT vea datos frescos.
         try:
             if getattr(self._raw, "in_transaction", False):
                 self._raw.rollback()
@@ -65,6 +72,11 @@ class ConexionPersistenteWrapper:
             pass
 
     def cerrar_definitivamente(self):
+        try:
+            if getattr(self._raw, "in_transaction", False):
+                self._raw.rollback()
+        except Exception:
+            pass
         try:
             self._raw.close()
         except Exception:
@@ -80,6 +92,7 @@ def cerrar_pool_conexiones():
     if _CONEXION_ACTIVA is not None:
         try:
             _CONEXION_ACTIVA.cerrar_definitivamente()
+            logger.info("Conexión MySQL persistente cerrada correctamente.")
         except Exception:
             pass
     _CONEXION_ACTIVA = None
@@ -89,11 +102,6 @@ def cerrar_pool_conexiones():
 def parsear_url_tunel(texto):
     """
     Extrae (host, port) desde una URL de túnel Pinggy/Ngrok o cadena host:puerto.
-    Ejemplos soportados:
-      - 'tcp://rnxyz-189-203.a.free.pinggy.link:43219'
-      - 'rnxyz-189-203.a.free.pinggy.link:43219'
-      - 'localhost:3306'
-      - 'localhost' -> ('localhost', 3306)
     """
     limpio = str(texto or "").strip()
     if not limpio:
@@ -123,7 +131,6 @@ def obtener_config_db():
     """
     cfg = dict(CONFIG_DEFAULT)
 
-    # 1. Variables de entorno (.env)
     url_env = os.getenv("DB_URL") or os.getenv("PINGGY_URL")
     if url_env:
         h_env, p_env = parsear_url_tunel(url_env)
@@ -148,7 +155,6 @@ def obtener_config_db():
     if os.getenv("DB_NAME"):
         cfg["database"] = os.getenv("DB_NAME")
 
-    # 2. Archivo Recursos/db_config.json (configurado desde el botón en Login)
     if ARCHIVO_DB_CONFIG.exists():
         for enc in ("utf-8", "latin-1", "cp1252"):
             try:
@@ -187,13 +193,14 @@ def guardar_config_db(host="localhost", port=3306, user="root", password="", dat
     with open(ARCHIVO_DB_CONFIG, "w", encoding="utf-8") as f:
         json.dump(datos, f, indent=4, ensure_ascii=False)
 
+    logger.info("Configuración de BD actualizada a %s:%s (db=%s)", host_limpio, port_final, datos["database"])
     cerrar_pool_conexiones()
     return datos
 
 
 def conectar(forzar_nueva=False):
     """
-    Devuelve una conexión MySQL activa.
+    Devuelve una conexión MySQL activa con `autocommit=False` (ACID completo).
     Reutiliza la conexión abierta mediante `ConexionPersistenteWrapper` para eliminar la latencia
     de apertura de sockets a través de Pinggy.io, reconectando automáticamente si el túnel se reinició.
     """
@@ -222,9 +229,10 @@ def conectar(forzar_nueva=False):
         database=cfg["database"],
         port=int(cfg["port"]),
         connection_timeout=timeout_seg,
-        autocommit=True,
+        autocommit=False,
         use_pure=True,
     )
+    logger.info("Conexión MySQL establecida con %s:%s (autocommit=False)", cfg["host"], cfg["port"])
     _CONEXION_ACTIVA = ConexionPersistenteWrapper(raw_conn)
     _FIRMA_CONFIG_ACTIVA = firma
     return _CONEXION_ACTIVA

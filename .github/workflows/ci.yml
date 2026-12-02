@@ -1,0 +1,37 @@
+name: CI - Calidad de Software (Farmacia CUCEI)
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  pruebas-y-compilacion:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12"]
+
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Instalar dependencias del proyecto
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verificar compilación de todos los módulos Python
+        run: |
+          python -m compileall -q Login-menu.py Recursos tests
+
+      - name: Ejecutar suite de pruebas unitarias (unittest)
+        run: |
+          python -m unittest discover -s tests -v

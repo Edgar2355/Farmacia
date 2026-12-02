@@ -1,10 +1,12 @@
 import os
 import sys
+import glob
 import subprocess
 import tkinter as tk
 from tkinter import ttk, messagebox, END
 from pathlib import Path
 from .dbFacturas import dbFacturas
+from ..Ventas.factura import generar_factura_venta, generar_factura_compra
 from ... import estilo
 
 
@@ -12,7 +14,7 @@ class FacturasView(tk.Toplevel):
     def __init__(self, master=None):
         super().__init__(master)
         self.title("Historial y Visor de Facturas - Farmacia CUCEI")
-        estilo.centrar_ventana(self, 880, 600)
+        estilo.centrar_ventana(self, 920, 620)
         self.configure(bg=estilo.backgroundColor)
         estilo.aplicar_tema(self)
 
@@ -21,8 +23,8 @@ class FacturasView(tk.Toplevel):
 
         estilo.crear_encabezado(
             self,
-            "HISTORIAL DE FACTURAS Y COMPROBANTES",
-            "Esc para salir | Clic en una factura para ver sus productos",
+            "HISTORIAL DE FACTURAS Y COMPROBANTES CFDI 4.0",
+            "Esc para salir | Doble clic en una factura para abrir o reimprimir su PDF",
         )
 
         # -------- BARRA SUPERIOR --------
@@ -36,7 +38,17 @@ class FacturasView(tk.Toplevel):
         self.cmb_tipo.bind("<<ComboboxSelected>>", lambda e: self.cargar_facturas())
 
         ttk.Button(top_bar, text="Actualizar Lista", style="BotonesEstilo.TButton", command=self.cargar_facturas).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(top_bar, text="Abrir Carpeta de PDFs", style="BotonesAceptar.TButton", command=self.abrir_carpeta_pdfs).pack(side=tk.RIGHT)
+
+        self.btn_abrir_pdf = ttk.Button(
+            top_bar,
+            text="Abrir / Reimprimir PDF Seleccionado",
+            style="BotonesAceptar.TButton",
+            state="disabled",
+            command=self.abrir_o_reimprimir_pdf,
+        )
+        self.btn_abrir_pdf.pack(side=tk.LEFT, padx=(0, 8))
+
+        ttk.Button(top_bar, text="Abrir Carpeta de PDFs", style="BotonesEstilo.TButton", command=self.abrir_carpeta_pdfs).pack(side=tk.RIGHT)
 
         # -------- TABLA DE FACTURAS REGISTRADAS --------
         tk.Label(
@@ -76,6 +88,7 @@ class FacturasView(tk.Toplevel):
 
         self.tabla_facturas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.tabla_facturas.bind("<<TreeviewSelect>>", self.mostrar_detalle)
+        self.tabla_facturas.bind("<Double-1>", lambda e: self.abrir_o_reimprimir_pdf())
 
         # -------- TABLA DE DETALLE DE LA OPERACIÓN --------
         tk.Label(
@@ -116,11 +129,20 @@ class FacturasView(tk.Toplevel):
 
         self.cargar_facturas()
 
+    def _abrir_ruta_sistema(self, ruta_str):
+        if hasattr(os, "startfile"):
+            os.startfile(ruta_str)
+        elif sys.platform.startswith("darwin"):
+            subprocess.Popen(["open", ruta_str])
+        else:
+            subprocess.Popen(["xdg-open", ruta_str])
+
     def cargar_facturas(self):
         for row in self.tabla_facturas.get_children():
             self.tabla_facturas.delete(row)
         for row in self.tabla_detalle.get_children():
             self.tabla_detalle.delete(row)
+        self.btn_abrir_pdf.config(state="disabled")
 
         datos = self.db.obtener_facturas(self.cmb_tipo.get())
         for f in datos:
@@ -139,7 +161,9 @@ class FacturasView(tk.Toplevel):
     def mostrar_detalle(self, event=None):
         sel = self.tabla_facturas.selection()
         if not sel:
+            self.btn_abrir_pdf.config(state="disabled")
             return
+        self.btn_abrir_pdf.config(state="normal")
         valores = self.tabla_facturas.item(sel[0], "values")
         tipo = valores[1]
         id_ref = valores[2]
@@ -160,16 +184,60 @@ class FacturasView(tk.Toplevel):
                 ),
             )
 
+    def abrir_o_reimprimir_pdf(self):
+        """Busca el PDF local del folio seleccionado; si no existe (ej. remoto por Pinggy), lo regenera desde MySQL."""
+        sel = self.tabla_facturas.selection()
+        if not sel:
+            messagebox.showwarning("Selección", "Seleccione una factura de la tabla primero.", parent=self)
+            return
+
+        valores = self.tabla_facturas.item(sel[0], "values")
+        tipo = str(valores[1])
+        folio_ref = str(valores[2])
+
+        subcarpeta = "Ventas" if tipo.lower() == "venta" else "Compras"
+        prefijo = "factura_venta" if tipo.lower() == "venta" else "factura_compra"
+        patron = str(self.carpeta_facturas / subcarpeta / f"{prefijo}_folio_{folio_ref}_*.pdf")
+        coincidencias = sorted(glob.glob(patron), reverse=True)
+
+        if coincidencias:
+            ruta_pdf = coincidencias[0]
+        else:
+            datos = self.db.obtener_datos_reimpresion(tipo, folio_ref)
+            if not datos:
+                messagebox.showerror(
+                    "No disponible",
+                    f"No se encontraron registros para regenerar el PDF de {tipo} #{folio_ref}.",
+                    parent=self,
+                )
+                return
+            if tipo.lower() == "venta":
+                ruta_pdf = generar_factura_venta(
+                    datos["cliente"],
+                    datos["productos"],
+                    datos["total"],
+                    datos["descuento"],
+                    datos["sucursal"],
+                    folio=datos["folio"],
+                )
+            else:
+                ruta_pdf = generar_factura_compra(
+                    datos["folio"],
+                    datos["productos"],
+                    datos["total"],
+                    datos["sucursal"],
+                )
+
+        try:
+            self._abrir_ruta_sistema(ruta_pdf)
+        except Exception as e:
+            messagebox.showinfo("Factura Generada", f"PDF disponible en:\n{ruta_pdf}\n({e})", parent=self)
+
     def abrir_carpeta_pdfs(self):
         os.makedirs(self.carpeta_facturas, exist_ok=True)
         ruta_str = str(self.carpeta_facturas)
         try:
-            if hasattr(os, "startfile"):
-                os.startfile(ruta_str)
-            elif sys.platform.startswith("darwin"):
-                subprocess.Popen(["open", ruta_str])
-            else:
-                subprocess.Popen(["xdg-open", ruta_str])
+            self._abrir_ruta_sistema(ruta_str)
         except Exception as e:
             messagebox.showinfo(
                 "Ruta de Facturas",

@@ -1,16 +1,15 @@
-Versión 3.0 (Mejora Integral de Arquitectura y Calidad de Software):
+Versión 1.0.0 (Release Oficial - Production Ready):
 
-- Corrección de bugs críticos en Sucursales (DELETE en tabla correcta y firma de métodos), Productos (inclusión y filtrado de sucursal_id) y parseo de IDs de sucursal de múltiples dígitos.
-- Refactorización arquitectónica con paquete de Servicios Transversales (Recursos/Servicios/contexto_sucursal.py y validaciones.py).
-- Desacoplamiento de factura.py respecto a messagebox de Tkinter y envío de correos SMTP asíncrono en segundo plano (threading).
-- Nuevos módulos completos: Gestión de Usuarios y Roles (CRUD) y Visor/Historial de Facturas con envío automático de factura PDF al correo del cliente en Ventas.
-- Tablas interactivas (Treeview) con búsqueda en tiempo real en Clientes, Productos (con alerta visual de stock bajo <= 5), Sucursales y Proveedores (incluyendo campo dirección).
-- Nuevos reportes (Productos más vendidos, Stock crítico, Facturas agrupadas por folio real) y exportación a CSV.
-- Asistente Farmacéutico IA (Gemini) asíncrono enriquecido con el catálogo y stock real de la sucursal activa.
-- Suite de pruebas unitarias automatizadas en tests/test_calidad_farmacia.py.
+- Integridad Transaccional ACID: conexión persistente con autocommit=False, bloqueo pesimista (SELECT ... FOR UPDATE) en ventas y rollback atómico ante fallos parciales.
+- Seguridad reforzada: eliminación de backdoor admin/123 por defecto, asistente guiado de Primer Inicio para crear el primer Administrador cuando la BD está vacía y migración transparente de contraseñas legacy a hash SHA-256.
+- Precisión Fiscal SAT (CFDI 4.0): cálculo diferenciado de IVA Tasa 0% para Medicamentos (Art. 2-A LIVA) vs. IVA 16% para otros productos, soporte de Forma de Pago real y migración completa a fpdf2 sin DeprecationWarnings.
+- Punto de Venta (POS) mejorado: buscador rápido de productos en vivo, botón de venta rápida "Público General", selector de Forma de Pago, calculadora de cambio en efectivo y actualización dinámica del número de Ticket.
+- Visor de Facturas con reimpresión/regeneración automática de PDFs desde MySQL (compatible con equipos remotos conectados por Pinggy.io).
+- Reportes ampliados con Corte de Caja Diario (ingresos, egresos, balance neto) y filtro por rango de fechas (YYYY-MM-DD).
+- Observabilidad y mantenimiento: logger rotativo en logs/farmacia.log, versionado centralizado (Recursos/version.py), extracción de diálogo de servidor (servidor_dialog.py), limpieza de código muerto, README.md y CI automático en GitHub Actions.
+- Suite ampliada a 20 pruebas unitarias automatizadas (100% pasando y 0 warnings).
 
-Versión 2.1:
-
--Se añadió el archivo .env para poner las credenciales de gemini y hacer funcionar el chat con IA
--Se añadió la plantilla para crear la base de datos
--Se añadió el archivo de "requirements.txt"
+Versión 0.9 / Beta (Mejoras Previas):
+- Compatibilidad multiplataforma Windows y Linux (Ejecutable.sh, Compartir_BD_Pinggy.sh, xdg-open, X11 zoomed).
+- Soporte de túnel remoto Pinggy.io desde Login, Menú Principal y barra de pestañas.
+- Módulos completos de Usuarios, Facturas, Proveedores, Clientes, Productos, Compras, Ventas, Sucursales y Reportes con UI en ventana completa.

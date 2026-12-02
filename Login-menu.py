@@ -1,18 +1,23 @@
 import sys
 sys.dont_write_bytecode = True
 
+import os
 import tkinter as tk
 from tkinter import messagebox, ttk
-import os
 
 from Recursos import estilo
+from Recursos.version import __version__, APP_NAME
 from Recursos.conexion import (
     conectar,
     obtener_config_db,
-    guardar_config_db,
-    parsear_url_tunel,
+    cerrar_pool_conexiones,
 )
 from Recursos.Servicios.contexto_sucursal import obtener_sucursal, guardar_sucursal
+from Recursos.Servicios.servidor_dialog import (
+    abrir_dialogo_config_servidor,
+    texto_estado_servidor_db,
+)
+from Recursos.Servicios.logger import obtener_logger
 
 from Recursos.Menus.Usuarios.dbUsuario import dbUsuario
 from Recursos.Menus.Usuarios.usuario_view import UsuariosView
@@ -27,6 +32,7 @@ from Recursos.Menus.Ventas.venta_view import VentaView
 from Recursos.Menus.Reportes.reportes_view import ReportesView
 from Recursos.Menus.Facturas.facturas_view import FacturasView
 
+logger = obtener_logger("farmacia.app")
 ruta = os.path.dirname(os.path.abspath(__file__))
 sucursal = obtener_sucursal()
 
@@ -37,175 +43,20 @@ def abrir_sucursal():
     return sucursal
 
 
-def texto_estado_servidor_db():
-    """Devuelve una cadena descriptiva del servidor MySQL activo (Local o Túnel Pinggy)."""
-    cfg = obtener_config_db()
-    modo = "Local" if cfg["host"] in ("localhost", "127.0.0.1") else "Túnel Pinggy"
-    return f"BD ({modo}): {cfg['host']}:{cfg['port']}"
-
-
-def abrir_dialogo_config_servidor(parent_window, on_success_callback=None):
-    """
-    Abre un cuadro de diálogo modal reutilizable (tanto desde Login como desde el Menú Principal)
-    para conectar o cambiar en caliente entre un túnel Pinggy.io y Localhost (3306).
-    """
-    dlg = tk.Toplevel(parent_window)
-    dlg.title("Configurar Conexión MySQL / Túnel Pinggy.io")
-    estilo.centrar_ventana(dlg, 540, 430, maximizar=False)
-    dlg.configure(bg=estilo.backgroundColor)
-    dlg.transient(parent_window)
-    dlg.grab_set()
-
-    estilo.crear_encabezado(dlg, "Conexión a Base de Datos", "Cambiar entre Local y Pinggy.io")
-
-    card = tk.Frame(dlg, bg=estilo.surfaceColor, bd=1, relief="solid", padx=20, pady=16)
-    card.pack(fill=tk.BOTH, expand=True, padx=16, pady=14)
-    card.columnconfigure(1, weight=1)
-
-    cfg = obtener_config_db()
-    modo_actual = "Local (XAMPP)" if cfg["host"] in ("localhost", "127.0.0.1") else "Túnel Remoto (Pinggy.io)"
-
-    lbl_actual = tk.Label(
-        card,
-        text=f"Conexión actual: {modo_actual}  ->  {cfg['host']}:{cfg['port']}",
-        bg="#dbeafe",
-        fg="#1e3a8a",
-        font=("Segoe UI", 9, "bold"),
-        padx=8,
-        pady=4,
-        anchor="w",
-    )
-    lbl_actual.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
-
-    tk.Label(
-        card,
-        text="Enlace del Túnel Pinggy (pega la URL tcp://... que generó la consola):",
-        bg=estilo.surfaceColor,
-        fg=estilo.headerColor,
-        font=("Segoe UI", 9, "bold"),
-    ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 4))
-
-    ent_url = ttk.Entry(card, width=54)
-    ent_url.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 10))
-    ent_url.insert(0, f"tcp://{cfg['host']}:{cfg['port']}")
-
-    tk.Label(card, text="Usuario MySQL:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=3, column=0, sticky="w", pady=4)
-    ent_user = ttk.Entry(card, width=28)
-    ent_user.grid(row=3, column=1, sticky="ew", padx=(8, 0), pady=4)
-    ent_user.insert(0, cfg["user"])
-
-    tk.Label(card, text="Contraseña MySQL:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=4, column=0, sticky="w", pady=4)
-    ent_pass = ttk.Entry(card, width=28, show="*")
-    ent_pass.grid(row=4, column=1, sticky="ew", padx=(8, 0), pady=4)
-    ent_pass.insert(0, cfg["password"])
-
-    tk.Label(card, text="Base de Datos:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=5, column=0, sticky="w", pady=4)
-    ent_db = ttk.Entry(card, width=28)
-    ent_db.grid(row=5, column=1, sticky="ew", padx=(8, 0), pady=4)
-    ent_db.insert(0, cfg["database"])
-
-    lbl_res = tk.Label(card, text="", bg=estilo.surfaceColor, fg=estilo.mutedTextColor, font=("Segoe UI", 9, "bold"))
-    lbl_res.grid(row=6, column=0, columnspan=2, pady=(8, 6))
-
-    def _guardar_y_probar(usar_local=False):
-        if usar_local:
-            host, port = "localhost", 3306
-            ent_url.delete(0, tk.END)
-            ent_url.insert(0, "tcp://localhost:3306")
-        else:
-            host, port = parsear_url_tunel(ent_url.get())
-            if "xxxx" in host.lower() or "12345" == str(port):
-                messagebox.showwarning(
-                    "Enlace de ejemplo detectado",
-                    "Pegaste un enlace de ejemplo.\n\n"
-                    "Para obtener el enlace real:\n"
-                    "1. Abre 'Compartir_BD_Pinggy.bat' en la PC que tiene XAMPP.\n"
-                    "2. Espera unos segundos a que la consola negra muestre la URL que empieza con 'tcp://'.\n"
-                    "3. Copia esa URL real y pégala aquí.\n\n"
-                    "Si quieres usar el XAMPP de tu propia PC, haz clic en 'Restaurar Localhost (3306)'.",
-                    parent=dlg,
-                )
-                return
-
-        cfg_previa = obtener_config_db()
-        lbl_res.config(text=f"Probando conexión a {host}:{port}...", fg=estilo.buttonColor)
-        dlg.update_idletasks()
-
-        guardar_config_db(
-            host=host,
-            port=port,
-            user=ent_user.get(),
-            password=ent_pass.get(),
-            database=ent_db.get(),
-        )
-
-        try:
-            con = conectar(forzar_nueva=True)
-            if con:
-                con.close()
-            if callable(on_success_callback):
-                on_success_callback()
-            messagebox.showinfo(
-                "Conexión Actualizada",
-                f"Conectado exitosamente al servidor MySQL en:\n{host}:{port}\n\n"
-                "Las sucursales y módulos ahora operan sobre este servidor.",
-                parent=dlg,
-            )
-            dlg.destroy()
-        except Exception as e:
-            # Si falló la nueva conexión, restaurar la configuración previa para no dejar desconectada la sesión activa
-            guardar_config_db(
-                host=cfg_previa["host"],
-                port=cfg_previa["port"],
-                user=cfg_previa["user"],
-                password=cfg_previa["password"],
-                database=cfg_previa["database"],
-            )
-            if callable(on_success_callback):
-                on_success_callback()
-            lbl_res.config(
-                text="No se pudo conectar. Se mantuvo la conexión anterior.",
-                fg=estilo.CancelButtonColor,
-            )
-            messagebox.showerror(
-                "Error de Conexión",
-                f"No se pudo establecer conexión con {host}:{port}.\n"
-                f"Se restauró tu configuración anterior ({cfg_previa['host']}:{cfg_previa['port']}).\n\n"
-                f"Detalle técnico: {e}",
-                parent=dlg,
-            )
-
-    btns = tk.Frame(card, bg=estilo.surfaceColor)
-    btns.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-
-    ttk.Button(
-        btns,
-        text="Conectar / Cambiar Túnel",
-        style="BotonesAceptar.TButton",
-        command=lambda: _guardar_y_probar(usar_local=False),
-    ).pack(side=tk.LEFT, padx=(0, 8))
-
-    ttk.Button(
-        btns,
-        text="Usar Localhost (3306)",
-        style="BotonesEstilo.TButton",
-        command=lambda: _guardar_y_probar(usar_local=True),
-    ).pack(side=tk.LEFT)
-
-
 # ---------------- LOGIN ----------------
 class Login(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Iniciar Sesión - Farmacia CUCEI")
+        self.title(f"Iniciar Sesión - {APP_NAME} v{__version__}")
         estilo.centrar_ventana(self, 520, 480, maximizar=True)
         self.configure(bg=estilo.backgroundColor)
         estilo.aplicar_tema(self)
+        self.protocol("WM_DELETE_WINDOW", self._salir_limpiamente)
 
         abrir_sucursal()
 
         # -------- BARRA SUPERIOR --------
-        estilo.crear_encabezado(self, "FARMACIA CUCEI", "Acceso al Sistema de Gestión")
+        estilo.crear_encabezado(self, f"FARMACIA CUCEI  v{__version__}", "Acceso al Sistema de Gestión")
 
         # -------- CONTENEDOR PARA CENTRAR LA TARJETA EN PANTALLA COMPLETA --------
         wrapper = tk.Frame(self, bg=estilo.backgroundColor)
@@ -330,6 +181,10 @@ class Login(tk.Tk):
 
         self.user.focus_set()
 
+    def _salir_limpiamente(self):
+        cerrar_pool_conexiones()
+        self.destroy()
+
     def _recargar_sucursales_login(self):
         global sucursal
         self.lbl_servidor_actual.config(text=texto_estado_servidor_db())
@@ -343,6 +198,90 @@ class Login(tk.Tk):
             opciones_suc = [f"{sucursal['id']} - {sucursal['direccion']}"]
         self.cmb_sucursal_login["values"] = opciones_suc
         self.cmb_sucursal_login.set(f"{sucursal['id']} - {sucursal['direccion']}")
+
+        # Si la base de datos es nueva y no tiene ningún usuario registrado, ofrecer asistente seguro de primer inicio
+        try:
+            db_u = dbUsuario()
+            if db_u.contar_usuarios() == 0:
+                self._abrir_asistente_primer_admin()
+        except Exception:
+            pass
+
+    def _abrir_asistente_primer_admin(self):
+        """Asistente seguro de primer inicio cuando la tabla `usuarios` está vacía (reemplaza backdoors)."""
+        dlg = tk.Toplevel(self)
+        dlg.title("Configuración Inicial - Crear Primer Administrador")
+        estilo.centrar_ventana(dlg, 480, 360, maximizar=False)
+        dlg.configure(bg=estilo.backgroundColor)
+        dlg.transient(self)
+        dlg.grab_set()
+
+        estilo.crear_encabezado(dlg, "Primer Inicio del Sistema", "Crear cuenta de Administrador")
+
+        card = tk.Frame(dlg, bg=estilo.surfaceColor, bd=1, relief="solid", padx=20, pady=16)
+        card.pack(fill=tk.BOTH, expand=True, padx=16, pady=14)
+        card.columnconfigure(1, weight=1)
+
+        tk.Label(
+            card,
+            text="No se detectaron usuarios en la base de datos.\nCrea el primer usuario Administrador para comenzar:",
+            bg=estilo.surfaceColor,
+            fg=estilo.mutedTextColor,
+            font=("Segoe UI", 9),
+            justify=tk.LEFT,
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+
+        tk.Label(card, text="Nombre Completo *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="w", pady=4)
+        ent_nom = ttk.Entry(card, width=28)
+        ent_nom.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=4)
+
+        tk.Label(card, text="Usuario (Login) *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=2, column=0, sticky="w", pady=4)
+        ent_usr = ttk.Entry(card, width=28)
+        ent_usr.grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=4)
+
+        tk.Label(card, text="Contraseña (mín. 4) *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=3, column=0, sticky="w", pady=4)
+        ent_pwd = ttk.Entry(card, width=28, show="*")
+        ent_pwd.grid(row=3, column=1, sticky="ew", padx=(8, 0), pady=4)
+
+        tk.Label(card, text="Dirección Sucursal #1:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=4, column=0, sticky="w", pady=4)
+        ent_suc = ttk.Entry(card, width=28)
+        ent_suc.insert(0, "Blvd. Gral. Marcelino García Barragán 1421, 44430 Guadalajara, Jal.")
+        ent_suc.grid(row=4, column=1, sticky="ew", padx=(8, 0), pady=4)
+
+        def _crear_admin():
+            nom = ent_nom.get().strip()
+            usr = ent_usr.get().strip()
+            pwd = ent_pwd.get().strip()
+            dir_suc = ent_suc.get().strip() or "Sucursal Principal"
+
+            if not nom or not usr or len(pwd) < 4:
+                messagebox.showwarning("Validación", "Complete nombre, usuario y una contraseña de al menos 4 caracteres.", parent=dlg)
+                return
+
+            sucs = self.db_suc.obtenerSucursales()
+            if not sucs:
+                self.db_suc.insertar(dir_suc)
+                sucs = self.db_suc.obtenerSucursales()
+            suc_id = sucs[0]["id"] if sucs else 1
+            if sucs:
+                guardar_sucursal(sucs[0])
+
+            ok, msg = dbUsuario().insertar(nom, usr, pwd, "Administrador", suc_id)
+            if ok:
+                messagebox.showinfo("Listo", f"Administrador '{usr}' creado correctamente.\nAhora puedes iniciar sesión.", parent=dlg)
+                self._recargar_sucursales_login()
+                self.user.delete(0, tk.END)
+                self.user.insert(0, usr)
+                dlg.destroy()
+            else:
+                messagebox.showerror("Error", msg, parent=dlg)
+
+        ttk.Button(
+            card,
+            text="Crear Administrador Inicial",
+            style="BotonesAceptar.TButton",
+            command=_crear_admin,
+        ).grid(row=5, column=0, columnspan=2, sticky="ew", pady=(14, 0))
 
     def abrir_config_servidor(self):
         abrir_dialogo_config_servidor(self, on_success_callback=self._recargar_sucursales_login)
@@ -386,6 +325,7 @@ class Login(tk.Tk):
             self.lbl_estado.config(text="")
             self.btn_ingresar.config(state="normal")
             cfg = obtener_config_db()
+            logger.error("Error de conexión en login hacia %s:%s: %s", cfg["host"], cfg["port"], e)
             messagebox.showerror(
                 title="Error de conexión",
                 message=(
@@ -395,25 +335,29 @@ class Login(tk.Tk):
                 ),
                 parent=self,
             )
-            print("Error:" + str(e))
             return
 
         abrir_sucursal()
         db = dbUsuario()
         resultado = db.login(usuario, password, sucursal["id"])
 
-        if resultado is None and usuario == "admin" and password == "123":
-            resultado = {"id": 0, "nombre": "Administrador General", "rol": "Admin"}
+        # Modo demo desactivado por defecto en producción v1.0 (solo si ALLOW_DEMO_ADMIN=true en .env)
+        allow_demo = os.getenv("ALLOW_DEMO_ADMIN", "false").strip().lower() == "true"
+        if resultado is None and allow_demo and usuario == "admin" and password == "123":
+            logger.warning("Inicio de sesión mediante cuenta demo habilitada explícitamente en .env.")
+            resultado = {"id": 0, "nombre": "Administrador (Modo Demo)", "rol": "Admin"}
 
         if resultado is None:
             self.lbl_estado.config(text="")
             self.btn_ingresar.config(state="normal")
+            logger.warning("Intento de login fallido para usuario '%s' en sucursal %s.", usuario, sucursal.get("id"))
             messagebox.showerror(
                 "Acceso denegado",
                 "Usuario, contraseña o sucursal incorrectos.\nVerifique que la sucursal seleccionada corresponda a su usuario.",
                 parent=self,
             )
         else:
+            logger.info("Inicio de sesión exitoso: '%s' (Rol=%s, Sucursal=%s).", resultado["nombre"], resultado["rol"], sucursal.get("id"))
             self.destroy()
             App(resultado).mainloop()
 
@@ -428,10 +372,11 @@ class App(tk.Tk):
         rol = sesion["rol"]
         nombre = sesion["nombre"]
 
-        self.title(f"Panel Principal - Farmacia CUCEI | {nombre} ({rol})")
+        self.title(f"Panel Principal - {APP_NAME} v{__version__} | {nombre} ({rol})")
         estilo.centrar_ventana(self, 1100, 720, maximizar=True)
         self.configure(bg=estilo.backgroundColor)
         estilo.aplicar_tema(self)
+        self.protocol("WM_DELETE_WINDOW", self._salir_limpiamente)
 
         global sucursal
 
@@ -454,7 +399,7 @@ class App(tk.Tk):
         titles.pack(side=tk.LEFT)
         tk.Label(
             titles,
-            text="SISTEMA DE GESTIÓN FARMACIA CUCEI",
+            text=f"SISTEMA DE GESTIÓN FARMACIA CUCEI  v{__version__}",
             bg=estilo.headerColor,
             fg="white",
             font=("Segoe UI", 15, "bold"),
@@ -546,7 +491,7 @@ class App(tk.Tk):
         contenedor.columnconfigure(1, weight=1)
 
         modulos = [
-            ("Punto de Venta (POS)", "Registrar ventas, aplicar descuentos por puntos y consultar al Asistente IA", self.abrir_ventas),
+            ("Punto de Venta (POS)", "Buscador rápido, forma de pago, cálculo de cambio, descuentos por puntos y Asistente IA", self.abrir_ventas),
             ("Gestión de Clientes", "Directorio de clientes, RFC, contacto y programa de puntos", self.abrir_clientes),
         ]
 
@@ -554,13 +499,13 @@ class App(tk.Tk):
             modulos.extend([
                 ("Inventario de Productos", "Catálogo por sucursal, control de precios, recetas y alertas de stock bajo", self.abrir_productos),
                 ("Compras a Proveedor", "Generar órdenes de reabastecimiento y envío automático por correo", self.abrir_compras),
-                ("Historial de Facturas", "Consultar facturas CFDI 4.0 de ventas y compras emitidas y abrir carpeta de PDFs", self.abrir_facturas),
-                ("Centro de Reportes", "Estadísticas de ventas, productos más vendidos, stock crítico y exportar CSV", self.abrir_reportes),
+                ("Historial de Facturas", "Consultar, abrir y reimprimir facturas CFDI 4.0 de ventas y compras", self.abrir_facturas),
+                ("Centro de Reportes", "Corte de Caja diario, balance por fechas, productos más vendidos y exportar CSV", self.abrir_reportes),
             ])
             if rol in ("Admin", "Administrador"):
                 modulos.extend([
                     ("Directorio de Proveedores", "Administrar proveedores, teléfonos, correos y direcciones de entrega", self.abrir_proveedores),
-                    ("Usuarios y Permisos", "Gestionar cuentas de empleados, contraseñas, roles y asignación de sucursal", self.abrir_usuarios),
+                    ("Usuarios y Permisos", "Gestionar cuentas de empleados, contraseñas seguras SHA-256 y asignación de sucursal", self.abrir_usuarios),
                 ])
 
         num_filas = (len(modulos) + 1) // 2
@@ -577,18 +522,22 @@ class App(tk.Tk):
         footer.pack(fill=tk.X, side=tk.BOTTOM)
         tk.Label(
             footer,
-            text="Navegación Fluida: Todas las pestañas se abren en ventana completa e incluyen una barra superior para cambiar entre módulos o de Túnel Pinggy con un clic.",
+            text=f"{APP_NAME} v{__version__}  |  Navegación en ventana completa con barra rápida superior y soporte Pinggy.io.",
             bg="#dbeafe",
             fg="#1e3a8a",
             font=("Segoe UI", 9, "bold"),
         ).pack(pady=6)
+
+    def _salir_limpiamente(self):
+        logger.info("Cierre de aplicación solicitado por el usuario '%s'.", self.sesion.get("nombre"))
+        cerrar_pool_conexiones()
+        self.destroy()
 
     def _texto_subtitulo_header(self):
         cfg_db = obtener_config_db()
         return f"Sesión activa: {self.sesion['nombre']}  |  Rol: {self.sesion['rol']}  |  Servidor BD: {cfg_db['host']}:{cfg_db['port']}"
 
     def abrir_config_tunel_menu(self):
-        """Permite cambiar el túnel Pinggy o volver a Localhost estando ya dentro del Menú o de cualquier pestaña."""
         ventanas_abiertas = [w for w in self.children.values() if isinstance(w, tk.Toplevel) and w.winfo_exists()]
         parent = ventanas_abiertas[-1] if ventanas_abiertas else self
 
@@ -600,7 +549,6 @@ class App(tk.Tk):
         abrir_dialogo_config_servidor(parent, on_success_callback=_al_cambiar_servidor)
 
     def obtener_rutas_navegacion(self):
-        """Devuelve la lista de pestañas disponibles según el rol del usuario para la barra de navegación rápida."""
         rol = self.sesion.get("rol", "Vendedor")
         rutas = [
             ("Ventas (POS)", "VentaView", self.abrir_ventas),
@@ -684,6 +632,7 @@ class App(tk.Tk):
 
     def cerrar_sesion(self):
         if messagebox.askyesno("Cerrar Sesión", "¿Desea cerrar la sesión actual?", parent=self):
+            logger.info("Sesión cerrada para '%s'.", self.sesion.get("nombre"))
             self.destroy()
             Login().mainloop()
 

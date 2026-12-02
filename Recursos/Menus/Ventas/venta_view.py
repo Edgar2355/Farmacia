@@ -14,21 +14,29 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)),
 load_dotenv()
 Gemini_api = os.getenv("gemini_api") or os.getenv("GEMINI_API_KEY")
 
+FORMAS_PAGO_SAT = [
+    "01 - Efectivo",
+    "28 - Tarjeta de débito",
+    "04 - Tarjeta de crédito",
+    "03 - Transferencia electrónica",
+]
+
 
 class VentaView(tk.Toplevel):
 
     def __init__(self, master=None):
         super().__init__(master)
         self.title("Punto de Venta (POS) - Farmacia CUCEI")
-        estilo.centrar_ventana(self, 780, 650)
+        estilo.centrar_ventana(self, 920, 680)
         self.configure(bg=estilo.backgroundColor)
         estilo.aplicar_tema(self)
 
         self.db = dbVenta()
         self.ID = self.db.obtener_maxID() + 1
         self.puntos_cliente_actual = 0
+        self.total_final_actual = 0.0
 
-        estilo.crear_encabezado(
+        self.header_frame = estilo.crear_encabezado(
             self,
             f"PUNTO DE VENTA (Ticket #{self.ID})",
             "Esc para salir | Enter en Cantidad para añadir al carrito",
@@ -38,10 +46,18 @@ class VentaView(tk.Toplevel):
         card_top = tk.Frame(self, bg=estilo.surfaceColor, bd=1, relief="solid", padx=16, pady=12)
         card_top.pack(fill=tk.X, padx=18, pady=(12, 8))
 
-        # Fila 1: Cliente y Puntos
-        tk.Label(card_top, text="Cliente *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", pady=6)
-        self.combo_cliente = ttk.Combobox(card_top, state="readonly", width=34)
-        self.combo_cliente.grid(row=0, column=1, sticky="w", padx=(8, 16), pady=6)
+        # Fila 1: Cliente, Botón Público General y Puntos
+        tk.Label(card_top, text="Cliente *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", pady=5)
+        cli_box = tk.Frame(card_top, bg=estilo.surfaceColor)
+        cli_box.grid(row=0, column=1, sticky="w", padx=(8, 16), pady=5)
+        self.combo_cliente = ttk.Combobox(cli_box, state="readonly", width=28)
+        self.combo_cliente.pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(
+            cli_box,
+            text="Público General",
+            style="BotonesEstilo.TButton",
+            command=self.seleccionar_publico_general,
+        ).pack(side=tk.LEFT)
 
         self.lbl_puntos_cliente = tk.Label(
             card_top,
@@ -52,30 +68,42 @@ class VentaView(tk.Toplevel):
             padx=10,
             pady=4,
         )
-        self.lbl_puntos_cliente.grid(row=0, column=2, columnspan=2, sticky="w", pady=6)
+        self.lbl_puntos_cliente.grid(row=0, column=2, columnspan=2, sticky="w", pady=5)
 
-        # Fila 2: Producto y Stock
-        tk.Label(card_top, text="Producto *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 10, "bold")).grid(row=1, column=0, sticky="w", pady=6)
-        self.combo_producto = ttk.Combobox(card_top, state="readonly", width=34)
-        self.combo_producto.grid(row=1, column=1, sticky="w", padx=(8, 16), pady=6)
+        # Fila 2: Buscador rápido + Selector Producto + Stock
+        tk.Label(card_top, text="Buscar Producto:", bg=estilo.surfaceColor, fg=estilo.mutedTextColor, font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="w", pady=5)
+        self.txt_filtro_prod = ttk.Entry(card_top, width=30)
+        self.txt_filtro_prod.grid(row=1, column=1, sticky="w", padx=(8, 16), pady=5)
+        self.txt_filtro_prod.bind("<KeyRelease>", self.filtrar_productos_combo)
 
-        tk.Label(card_top, text="Stock Disponible:", bg=estilo.surfaceColor, fg=estilo.mutedTextColor, font=("Segoe UI", 9, "bold")).grid(row=1, column=2, sticky="e", pady=6)
-        self.ent_stock = ttk.Entry(card_top, state="disabled", width=12)
-        self.ent_stock.grid(row=1, column=3, sticky="w", padx=(6, 0), pady=6)
+        tk.Label(card_top, text="Forma de Pago:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=1, column=2, sticky="e", pady=5)
+        self.cmb_forma_pago = ttk.Combobox(card_top, values=FORMAS_PAGO_SAT, state="readonly", width=26)
+        self.cmb_forma_pago.set(FORMAS_PAGO_SAT[0])
+        self.cmb_forma_pago.grid(row=1, column=3, sticky="w", padx=(6, 0), pady=5)
+        self.cmb_forma_pago.bind("<<ComboboxSelected>>", self.actualizar_cambio)
 
-        # Fila 3: Cantidad, Precio Unitario y Botón IA
-        tk.Label(card_top, text="Cantidad *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 10, "bold")).grid(row=2, column=0, sticky="w", pady=6)
+        # Fila 3: Producto seleccionado y Stock
+        tk.Label(card_top, text="Producto *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 10, "bold")).grid(row=2, column=0, sticky="w", pady=5)
+        self.combo_producto = ttk.Combobox(card_top, state="readonly", width=38)
+        self.combo_producto.grid(row=2, column=1, sticky="w", padx=(8, 16), pady=5)
+
+        tk.Label(card_top, text="Stock Disponible:", bg=estilo.surfaceColor, fg=estilo.mutedTextColor, font=("Segoe UI", 9, "bold")).grid(row=2, column=2, sticky="e", pady=5)
+        self.ent_stock = ttk.Entry(card_top, state="disabled", width=14)
+        self.ent_stock.grid(row=2, column=3, sticky="w", padx=(6, 0), pady=5)
+
+        # Fila 4: Cantidad y Precio Unitario
+        tk.Label(card_top, text="Cantidad *:", bg=estilo.surfaceColor, fg=estilo.textColor, font=("Segoe UI", 10, "bold")).grid(row=3, column=0, sticky="w", pady=5)
         self.txt_cantidad = ttk.Entry(card_top, width=18)
-        self.txt_cantidad.grid(row=2, column=1, sticky="w", padx=(8, 16), pady=6)
+        self.txt_cantidad.grid(row=3, column=1, sticky="w", padx=(8, 16), pady=5)
         self.txt_cantidad.bind("<Return>", lambda e: self.añadir())
 
-        tk.Label(card_top, text="Precio Unitario:", bg=estilo.surfaceColor, fg=estilo.mutedTextColor, font=("Segoe UI", 9, "bold")).grid(row=2, column=2, sticky="e", pady=6)
-        self.lbl_precio = tk.Label(card_top, text="$0.00", bg="#f1f5f9", fg=estilo.textColor, font=("Segoe UI", 10, "bold"), width=12, pady=3)
-        self.lbl_precio.grid(row=2, column=3, sticky="w", padx=(6, 0), pady=6)
+        tk.Label(card_top, text="Precio Unitario:", bg=estilo.surfaceColor, fg=estilo.mutedTextColor, font=("Segoe UI", 9, "bold")).grid(row=3, column=2, sticky="e", pady=5)
+        self.lbl_precio = tk.Label(card_top, text="$0.00", bg="#f1f5f9", fg=estilo.textColor, font=("Segoe UI", 10, "bold"), width=14, pady=3)
+        self.lbl_precio.grid(row=3, column=3, sticky="w", padx=(6, 0), pady=5)
 
-        # Fila 4: Botones de acción sobre el carrito
+        # Fila 5: Botones de acción sobre el carrito
         bar_btns = tk.Frame(card_top, bg=estilo.surfaceColor)
-        bar_btns.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(10, 2))
+        bar_btns.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(10, 2))
 
         ttk.Button(bar_btns, text="Añadir al Carrito (Enter)", style="BotonesAceptar.TButton", command=self.añadir).pack(side=tk.LEFT, padx=(0, 8))
         self.btt_eliminar = ttk.Button(
@@ -97,7 +125,7 @@ class VentaView(tk.Toplevel):
         scroll_y = ttk.Scrollbar(frame_tree, orient=tk.VERTICAL)
         self.ventas_tree = ttk.Treeview(
             frame_tree,
-            columns=("Producto", "Cantidad", "Precio_Unit", "Precio"),
+            columns=("Producto", "Categoria", "Cantidad", "Precio_Unit", "Precio"),
             show="headings",
             yscrollcommand=scroll_y.set,
             selectmode="browse",
@@ -105,22 +133,25 @@ class VentaView(tk.Toplevel):
         scroll_y.config(command=self.ventas_tree.yview)
         scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
 
-        self.ventas_tree.column("Producto", width=330, stretch=True, anchor=tk.W)
+        self.ventas_tree.column("Producto", width=310, stretch=True, anchor=tk.W)
         self.ventas_tree.heading("Producto", text="Producto")
 
-        self.ventas_tree.column("Cantidad", width=110, anchor=tk.CENTER)
+        self.ventas_tree.column("Categoria", width=130, anchor=tk.CENTER)
+        self.ventas_tree.heading("Categoria", text="Categoría / IVA")
+
+        self.ventas_tree.column("Cantidad", width=95, anchor=tk.CENTER)
         self.ventas_tree.heading("Cantidad", text="Cantidad")
 
-        self.ventas_tree.column("Precio_Unit", width=130, anchor=tk.CENTER)
+        self.ventas_tree.column("Precio_Unit", width=120, anchor=tk.CENTER)
         self.ventas_tree.heading("Precio_Unit", text="Precio Unit.")
 
-        self.ventas_tree.column("Precio", width=140, anchor=tk.CENTER)
+        self.ventas_tree.column("Precio", width=130, anchor=tk.CENTER)
         self.ventas_tree.heading("Precio", text="Subtotal")
 
         self.ventas_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.ventas_tree.bind("<Delete>", lambda e: self.eliminar())
 
-        # -------- PANEL INFERIOR DE RESUMEN Y COBRO --------
+        # -------- PANEL INFERIOR DE RESUMEN, CAMBIO Y COBRO --------
         card_bottom = tk.Frame(self, bg=estilo.surfaceColor, bd=1, relief="solid", padx=16, pady=12)
         card_bottom.pack(fill=tk.X, padx=18, pady=(6, 14))
 
@@ -146,6 +177,24 @@ class VentaView(tk.Toplevel):
         )
         self.txt_total.pack(anchor="w", pady=(2, 0))
 
+        # Calculadora de cambio (Efectivo)
+        cambio_frame = tk.Frame(card_bottom, bg="#f8fafc", bd=1, relief="solid", padx=12, pady=6)
+        cambio_frame.pack(side=tk.LEFT, padx=24)
+
+        tk.Label(cambio_frame, text="Efectivo Recibido ($):", bg="#f8fafc", fg=estilo.textColor, font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w")
+        self.txt_recibido = ttk.Entry(cambio_frame, width=12)
+        self.txt_recibido.grid(row=0, column=1, padx=(6, 12))
+        self.txt_recibido.bind("<KeyRelease>", self.actualizar_cambio)
+
+        self.lbl_cambio = tk.Label(
+            cambio_frame,
+            text="Cambio: $0.00",
+            bg="#f8fafc",
+            fg="#15803d",
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.lbl_cambio.grid(row=0, column=2, sticky="w")
+
         ttk.Button(
             card_bottom,
             text="Confirmar y Realizar Venta",
@@ -159,6 +208,54 @@ class VentaView(tk.Toplevel):
         self.combo_cliente.bind("<<ComboboxSelected>>", self.mostrar_puntos_cliente)
         self.combo_producto.bind("<<ComboboxSelected>>", self.mostrar_stock)
         self.ventas_tree.bind("<<TreeviewSelect>>", self.desbloquearEliminar)
+
+    def _actualizar_titulo_ticket(self):
+        if hasattr(self.header_frame, "lbl_titulo"):
+            self.header_frame.lbl_titulo.config(text=f"PUNTO DE VENTA (Ticket #{self.ID})")
+
+    def seleccionar_publico_general(self):
+        cliente_pg = self.db.obtener_o_crear_publico_general()
+        if not cliente_pg:
+            messagebox.showerror("Error", "No se pudo cargar el cliente Público en General.", parent=self)
+            return
+        self.cargar_clientes()
+        self.combo_cliente.set(cliente_pg["nombre"])
+        self.mostrar_puntos_cliente()
+
+    def filtrar_productos_combo(self, event=None):
+        filtro = self.txt_filtro_prod.get().strip().lower()
+        if not filtro:
+            nombres = [p["nombre"] for p in self.lista_productos]
+        else:
+            nombres = [
+                p["nombre"]
+                for p in self.lista_productos
+                if filtro in str(p.get("nombre", "")).lower() or filtro in str(p.get("tipo", "")).lower()
+            ]
+        self.combo_producto["values"] = nombres
+        if len(nombres) == 1:
+            self.combo_producto.set(nombres[0])
+            self.mostrar_stock()
+
+    def actualizar_cambio(self, event=None):
+        forma = self.cmb_forma_pago.get()
+        if not forma.startswith("01"):
+            self.lbl_cambio.config(text="Pago exacto (No efectivo)", fg=estilo.mutedTextColor)
+            return
+
+        texto = self.txt_recibido.get().strip()
+        if not texto:
+            self.lbl_cambio.config(text="Cambio: $0.00", fg="#15803d")
+            return
+        try:
+            recibido = float(texto)
+            diff = round(recibido - self.total_final_actual, 2)
+            if diff < 0:
+                self.lbl_cambio.config(text=f"Falta: ${abs(diff):.2f}", fg=estilo.CancelButtonColor)
+            else:
+                self.lbl_cambio.config(text=f"Cambio: ${diff:.2f}", fg="#15803d")
+        except ValueError:
+            self.lbl_cambio.config(text="Monto inválido", fg=estilo.CancelButtonColor)
 
     def mostrar_puntos_cliente(self, event=None):
         nombre = self.combo_cliente.get()
@@ -194,8 +291,8 @@ class VentaView(tk.Toplevel):
                 title="API Key no detectada",
                 message=(
                     "No se ha detectado ninguna API Key válida para Gemini.\n"
-                    "Configúrela en Recursos/Menus/Ventas/Gemini_api.env como:\n"
-                    "gemini_api=TU_CLAVE"
+                    "Configúrela en .env o en Recursos/Menus/Ventas/Gemini_api.env como:\n"
+                    "GEMINI_API_KEY=TU_CLAVE"
                 ),
             )
             ventana.destroy()
@@ -351,12 +448,14 @@ class VentaView(tk.Toplevel):
                 return
 
         precio_unit = float(producto_info["precio_venta"])
+        categoria = producto_info.get("tipo") or "Medicamento"
+        etiqueta_cat = f"{categoria} (0%)" if categoria.lower() == "medicamento" else f"{categoria} (16%)"
 
         encontrado = False
         for item in self.ventas_tree.get_children():
             prod = self.ventas_tree.item(item, "values")
             if prod[0] == self.combo_producto.get():
-                nueva_cant = int(prod[1]) + cantidad_solicitada
+                nueva_cant = int(prod[2]) + cantidad_solicitada
                 if nueva_cant > stock_disponible:
                     messagebox.showerror(
                         title="Stock insuficiente",
@@ -368,7 +467,7 @@ class VentaView(tk.Toplevel):
                 nuevo_sub = round(precio_unit * nueva_cant, 2)
                 self.ventas_tree.item(
                     item,
-                    values=(prod[0], str(nueva_cant), f"${precio_unit:.2f}", f"{nuevo_sub:.2f}"),
+                    values=(prod[0], etiqueta_cat, str(nueva_cant), f"${precio_unit:.2f}", f"{nuevo_sub:.2f}"),
                 )
                 break
 
@@ -379,6 +478,7 @@ class VentaView(tk.Toplevel):
                 END,
                 values=(
                     self.combo_producto.get(),
+                    etiqueta_cat,
                     str(cantidad_solicitada),
                     f"${precio_unit:.2f}",
                     f"{subtotal:.2f}",
@@ -405,11 +505,13 @@ class VentaView(tk.Toplevel):
             subtotal += float(producto[-1])
 
         descuento, _, total_final = calcular_descuento_y_puntos(self.puntos_cliente_actual, subtotal)
+        self.total_final_actual = total_final
         porcentaje_txt = "10%" if descuento > 0 else "0%"
         self.lbl_resumen_desglose.config(
             text=f"Subtotal: ${subtotal:.2f}   |   Descuento por puntos ({porcentaje_txt}): -${descuento:.2f}"
         )
         self.str_total.set(f"TOTAL A PAGAR: ${total_final:.2f}")
+        self.actualizar_cambio()
 
     def desbloquearEliminar(self, event=None):
         if self.ventas_tree.selection():
@@ -453,7 +555,7 @@ class VentaView(tk.Toplevel):
         if self.combo_cliente.get() == "":
             messagebox.showerror(
                 title="Cliente no seleccionado",
-                message="Seleccione un cliente antes de realizar la venta.",
+                message="Seleccione un cliente (o pulse 'Público General') antes de realizar la venta.",
                 parent=self,
             )
             return
@@ -464,9 +566,9 @@ class VentaView(tk.Toplevel):
 
         for item in self.ventas_tree.get_children():
             datos = self.ventas_tree.item(item, "values")
-            # datos: (Producto, Cantidad, Precio_Unit, Subtotal)
+            # datos: (Producto, Categoria, Cantidad, Precio_Unit, Subtotal)
             subtotal_val = float(datos[-1])
-            productos.append((datos[0], datos[1], subtotal_val))
+            productos.append((datos[0], datos[2], subtotal_val))
             costo_total += subtotal_val
 
         if not productos:
@@ -477,7 +579,22 @@ class VentaView(tk.Toplevel):
             )
             return
 
-        ok, mensaje = self.db.registrar(self.ID, id_cliente, productos, costo_total)
+        forma_pago = self.cmb_forma_pago.get() or FORMAS_PAGO_SAT[0]
+        if forma_pago.startswith("01") and self.txt_recibido.get().strip():
+            try:
+                recibido = float(self.txt_recibido.get().strip())
+                if recibido < self.total_final_actual:
+                    messagebox.showwarning(
+                        "Efectivo insuficiente",
+                        f"El efectivo recibido (${recibido:.2f}) es menor al total a pagar (${self.total_final_actual:.2f}).",
+                        parent=self,
+                    )
+                    return
+            except ValueError:
+                messagebox.showwarning("Monto inválido", "El campo 'Efectivo Recibido' debe ser numérico.", parent=self)
+                return
+
+        ok, mensaje = self.db.registrar(self.ID, id_cliente, productos, costo_total, forma_pago=forma_pago)
 
         if ok:
             messagebox.showinfo("Venta Exitosa", mensaje, parent=self)
@@ -489,8 +606,12 @@ class VentaView(tk.Toplevel):
 
     def limpiar_carrito(self):
         self.ID = self.db.obtener_maxID() + 1
+        self._actualizar_titulo_ticket()
         self.combo_cliente.set("")
         self.combo_producto.set("")
+        self.txt_filtro_prod.delete(0, END)
+        self.txt_recibido.delete(0, END)
+        self.cmb_forma_pago.set(FORMAS_PAGO_SAT[0])
         self.puntos_cliente_actual = 0
         self.lbl_puntos_cliente.config(text="Puntos acumulados: 0", bg="#dbeafe", fg="#1e3a8a")
         self.txt_cantidad.delete(0, END)

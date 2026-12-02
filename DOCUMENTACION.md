@@ -1,7 +1,8 @@
-# Documentación Técnica y Manual de Usuario: Sistema de Gestión Farmacia CUCEI (v3.0)
+# Documentación Técnica y Manual de Usuario: Sistema de Gestión Farmacia CUCEI (v1.0.0)
 
 **Asignatura:** Calidad de Software — Sexto Semestre  
-**Lenguaje y Tecnologías:** Python 3.13+ | Tkinter (ttk) | MySQL / MariaDB | FPDF2 (CFDI 4.0) | Google Gemini AI | SMTP Async
+**Versión de Lanzamiento:** `1.0.0` (Production-Ready)  
+**Lenguaje y Tecnologías:** Python 3.11+ | Tkinter (ttk) | MySQL / MariaDB (ACID) | FPDF2 (CFDI 4.0) | Google Gemini AI | SMTP Async | GitHub Actions CI
 
 ---
 

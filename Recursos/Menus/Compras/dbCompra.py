@@ -1,8 +1,10 @@
 from ...conexion import conectar
 from ...Servicios.contexto_sucursal import obtener_sucursal
+from ...Servicios.logger import obtener_logger
 from ..Ventas.factura import generar_factura_compra
 from .email_service import enviar_correo_proveedor
-import traceback
+
+logger = obtener_logger("farmacia.compras")
 
 
 class dbCompra:
@@ -22,7 +24,7 @@ class dbCompra:
             cursor.execute("SELECT id, nombre, correo FROM proveedores ORDER BY nombre ASC")
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener_proveedores:", e)
+            logger.error("Error obtener_proveedores: %s", e)
             return []
         finally:
             if con:
@@ -36,7 +38,7 @@ class dbCompra:
             cursor.execute("SELECT id, nombre, correo FROM proveedores WHERE nombre=%s", (nombre,))
             return cursor.fetchone()
         except Exception as e:
-            print("Error obtener_proveedor:", e)
+            logger.error("Error obtener_proveedor: %s", e)
             return None
         finally:
             if con:
@@ -54,7 +56,7 @@ class dbCompra:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener_productos compras:", e)
+            logger.error("Error obtener_productos compras: %s", e)
             return []
         finally:
             if con:
@@ -99,7 +101,7 @@ class dbCompra:
                 return int(row["max_id"])
             return 0
         except Exception as e:
-            print("Error obtener_maxID compras:", e)
+            logger.error("Error obtener_maxID compras: %s", e)
             return 0
         finally:
             if con:
@@ -120,7 +122,7 @@ class dbCompra:
             folio_real = int(cursor.fetchone()["siguiente_id"])
             id_compra = max(int(id_compra), folio_real)
 
-            # Pre-cargar nombres de productos y proveedores en 2 consultas rápidas en lugar de 2*N consultas por red
+            # Pre-cargar nombres en 2 consultas rápidas en lugar de 2*N consultas por red
             cursor.execute("SELECT id, nombre FROM productos WHERE sucursal_id=%s", (suc["id"],))
             mapa_productos = {r["id"]: r["nombre"] for r in cursor.fetchall()}
 
@@ -134,7 +136,11 @@ class dbCompra:
                 id_producto = item[0]
                 id_proveedor = item[1]
                 cantidad = int(item[2])
-                precio = float(item[3]) / float(item[2])
+                if cantidad <= 0:
+                    con.rollback()
+                    return False, "La cantidad de cada producto debe ser mayor a 0."
+
+                precio = float(item[3]) / float(cantidad)
                 subtotal = round(precio * cantidad, 2)
                 total_general = round(total_general + subtotal, 2)
 
@@ -174,6 +180,7 @@ class dbCompra:
             )
 
             con.commit()
+            logger.info("Compra #%s registrada (Sucursal %s, Total=$%.2f).", id_compra, suc["id"], total_general)
 
             archivo_pdf = generar_factura_compra(id_compra, producto_para_factura, total_general, suc)
 
@@ -183,10 +190,9 @@ class dbCompra:
             return True, f"Compra #{id_compra} registrada. Total: ${total_general:.2f}\nPDF: {archivo_pdf}"
 
         except Exception as e:
-            print("Error compra multiple:", e)
-            traceback.print_exc()
             if con:
                 con.rollback()
+            logger.exception("Error compra multiple #%s: %s", id_compra, e)
             return False, f"Error en compra: {e}"
         finally:
             if con:

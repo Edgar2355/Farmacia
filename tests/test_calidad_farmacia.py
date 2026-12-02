@@ -1,9 +1,12 @@
 import unittest
 import os
+import warnings
 import tempfile
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
+from Recursos import version
+from Recursos import conexion
 from Recursos.Servicios.validaciones import (
     validar_entero_positivo,
     validar_flotante_positivo,
@@ -12,13 +15,20 @@ from Recursos.Servicios.validaciones import (
     calcular_descuento_y_puntos,
 )
 from Recursos.Servicios import contexto_sucursal
-from Recursos import conexion
+from Recursos.Servicios.logger import obtener_logger
 from Recursos.Menus.Usuarios.dbUsuario import hash_password, dbUsuario
 from Recursos.Menus.Sucursales.dbSucursal import dbSucursal
 from Recursos.Menus.Productos.dbproducto import dbProducto
 from Recursos.Menus.Proveedores.proveedor import Proveedor
 from Recursos.Menus.Proveedores.dbproveedor import DBProveedor
-from Recursos.Menus.Ventas.factura import generar_factura_venta, generar_factura_compra
+from Recursos.Menus.Ventas.dbVenta import dbVenta
+from Recursos.Menus.Ventas.factura import (
+    generar_factura_venta,
+    generar_factura_compra,
+    calcular_desglose_fiscal_cfdi,
+)
+from Recursos.Menus.Reportes.dbReportes import dbReportes
+from Recursos.Menus.Facturas.dbFacturas import dbFacturas
 
 
 class TestValidaciones(unittest.TestCase):
@@ -81,7 +91,12 @@ class TestValidaciones(unittest.TestCase):
         self.assertEqual(total_final, 300.0)
 
 
-class TestContextoSucursal(unittest.TestCase):
+class TestContextoYConexion(unittest.TestCase):
+
+    def test_version_v1_0_0(self):
+        self.assertEqual(version.__version__, "1.0.0")
+        logger = obtener_logger("farmacia.test")
+        self.assertIsNotNone(logger)
 
     def test_lectura_y_escritura_sucursal_json(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -99,7 +114,6 @@ class TestContextoSucursal(unittest.TestCase):
     def test_lectura_sucursal_json_codificacion_latin1(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             ruta_temp = Path(tmpdir) / "sucursal.json"
-            # Simular archivo guardado con codificación Windows CP1252 / Latin-1 con acento (0xed = 'í')
             contenido_latin1 = '{\n    "id": 1,\n    "direccion": "Blvd. Marcelino García Barragán 1421"\n}'.encode("latin-1")
             ruta_temp.write_bytes(contenido_latin1)
 
@@ -117,25 +131,46 @@ class TestContextoSucursal(unittest.TestCase):
         self.assertEqual(host2, "localhost")
         self.assertEqual(port2, 3306)
 
-    def test_conexion_persistente_wrapper_reutiliza_socket(self):
+    def test_conexion_persistente_wrapper_reutiliza_socket_y_hace_rollback_en_close(self):
         raw_mock = MagicMock()
         raw_mock.in_transaction = True
         wrapper = conexion.ConexionPersistenteWrapper(raw_mock)
-        # Al llamar a wrapper.close() desde un DAO, hace rollback si hay transacción abierta pero NO cierra el socket TCP
         wrapper.close()
         raw_mock.rollback.assert_called_once()
         raw_mock.close.assert_not_called()
-        # Al llamar a cerrar_definitivamente(), sí cierra el socket subyacente
         wrapper.cerrar_definitivamente()
         raw_mock.close.assert_called_once()
 
 
-class TestDAOsYSeguridad(unittest.TestCase):
+class TestDAOsTransaccionesYSeguridad(unittest.TestCase):
 
     def test_hash_password_longitud_compatible(self):
         h = hash_password("secreto123")
         self.assertEqual(len(h), 50)
         self.assertEqual(h, hash_password("secreto123"))
+
+    @patch("Recursos.Menus.Usuarios.dbUsuario.conectar")
+    def test_login_migra_contrasena_legacy_a_sha256(self, mock_conectar):
+        mock_con = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchone.return_value = {
+            "id": 1,
+            "nombre": "prueba",
+            "rol": "Administrador",
+            "sucursal_id": 1,
+            "password": "123",  # texto plano legacy
+        }
+        mock_con.cursor.return_value = mock_cursor
+        mock_conectar.return_value = mock_con
+
+        dao = dbUsuario()
+        sesion = dao.login("prueba", "123", 1)
+        self.assertIsNotNone(sesion)
+        self.assertEqual(sesion["nombre"], "prueba")
+        # Verificar que ejecutó el UPDATE para migrar a hash SHA-256 y confirmó con commit()
+        llamadas_sql = [c[0][0] for c in mock_cursor.execute.call_args_list]
+        self.assertTrue(any("UPDATE usuarios SET password=%s" in s for s in llamadas_sql))
+        mock_con.commit.assert_called_once()
 
     @patch("Recursos.Menus.Sucursales.dbSucursal.conectar")
     def test_eliminar_sucursal_apunta_a_tabla_sucursales(self, mock_conectar):
@@ -186,26 +221,120 @@ class TestDAOsYSeguridad(unittest.TestCase):
         self.assertIn("direccion", sql_ejecutado)
         self.assertEqual(params[3], "Calz. Independencia 200")
 
+    @patch("Recursos.Menus.Ventas.dbVenta.conectar")
+    @patch("Recursos.Menus.Ventas.dbVenta.obtener_sucursal")
+    def test_venta_rollback_atomico_si_falla_segundo_producto_sin_stock(self, mock_suc, mock_conectar):
+        mock_suc.return_value = {"id": 1, "direccion": "Sucursal CUCEI"}
+        mock_con = MagicMock()
+        mock_cursor = MagicMock()
+        # Secuencia: 1) MAX(id), 2) Cliente, 3) Producto 1 (stock ok=10), 4) Producto 2 (stock=1 < pedido=5)
+        mock_cursor.fetchone.side_effect = [
+            {"siguiente_id": 10},
+            {"id": 1, "nombre": "Ana", "puntos": 0, "correo": ""},
+            {"id": 101, "nombre": "Paracetamol", "tipo": "Medicamento", "stock": 10},
+            {"id": 102, "nombre": "Shampoo", "tipo": "Higiene", "stock": 1},
+        ]
+        mock_con.cursor.return_value = mock_cursor
+        mock_conectar.return_value = mock_con
 
-class TestGeneracionFacturasPDF(unittest.TestCase):
+        dao = dbVenta()
+        ok, msg = dao.registrar(
+            10,
+            1,
+            [("Paracetamol", 2, 50.0), ("Shampoo", 5, 250.0)],
+            300.0,
+        )
+        self.assertFalse(ok)
+        self.assertIn("Stock insuficiente", msg)
+        mock_con.rollback.assert_called()
+        mock_con.commit.assert_not_called()
 
-    def test_generar_pdf_venta_y_compra_sin_ui(self):
+    @patch("Recursos.Menus.Reportes.dbReportes.conectar")
+    @patch("Recursos.Menus.Reportes.dbReportes.obtener_sucursal")
+    def test_corte_de_caja_calcula_balance_neto(self, mock_suc, mock_conectar):
+        mock_suc.return_value = {"id": 1, "direccion": "CUCEI"}
+        mock_con = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.side_effect = [
+            [{"fecha": "2026-12-01", "tickets": 4, "unidades": 9, "ingresos": 1250.0}],
+            [{"fecha": "2026-12-01", "ordenes_compra": 1, "egresos": 450.0}],
+        ]
+        mock_con.cursor.return_value = mock_cursor
+        mock_conectar.return_value = mock_con
+
+        dao = dbReportes()
+        res = dao.corte_de_caja("2026-12-01", "2026-12-01")
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["ingresos"], 1250.0)
+        self.assertEqual(res[0]["egresos"], 450.0)
+        self.assertEqual(res[0]["balance"], 800.0)
+
+    @patch("Recursos.Menus.Facturas.dbFacturas.conectar")
+    @patch("Recursos.Menus.Facturas.dbFacturas.obtener_sucursal")
+    def test_reimpresion_factura_venta_desde_bd(self, mock_suc, mock_conectar):
+        mock_suc.return_value = {"id": 1, "direccion": "CUCEI 44430"}
+        mock_con = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = [
+            {"id_cliente": 5, "producto": "Ibuprofeno", "categoria": "Medicamento", "cantidad": 2, "subtotal": 80.0}
+        ]
+        mock_cursor.fetchone.return_value = {"id": 5, "nombre": "Carlos", "rfc": "CARC850101AB1", "ciudad": "GDL 44100"}
+        mock_con.cursor.return_value = mock_cursor
+        mock_conectar.return_value = mock_con
+
+        dao = dbFacturas()
+        datos = dao.obtener_datos_reimpresion("Venta", 42)
+        self.assertIsNotNone(datos)
+        self.assertEqual(datos["folio"], 42)
+        self.assertEqual(datos["total"], 80.0)
+        self.assertEqual(datos["productos"][0][3], "Medicamento")
+
+
+class TestGeneracionFacturasCFDI(unittest.TestCase):
+
+    def test_desglose_fiscal_iva_0_medicamentos_vs_16_otros(self):
+        # 1 Medicamento de $100 (Tasa 0% IVA) + 1 Higiene de $116 ($100 base + $16 IVA 16%)
+        productos = [
+            ("Paracetamol 500mg", 1, 100.0, "Medicamento"),
+            ("Jabón Antibacterial", 1, 116.0, "Higiene"),
+        ]
+        fiscal = calcular_desglose_fiscal_cfdi(productos, descuento=0.0)
+        self.assertEqual(fiscal["base_tasa_0"], 100.0)
+        self.assertEqual(fiscal["base_iva_16"], 100.0)
+        self.assertEqual(fiscal["iva_16"], 16.0)
+        self.assertEqual(fiscal["total_neto"], 216.0)
+
+    def test_generar_pdf_venta_y_compra_sin_warnings_ni_ui(self):
         sucursal = {"id": 1, "direccion": "Blvd. Marcelino García Barragán 1421, 44430 Guadalajara, Jal."}
-        productos_venta = [("Paracetamol 500mg", 2, 56.0)]
-        # Probar pasando diccionario completo de cliente con RFC fiscal mexicano
+        productos_venta = [
+            ("Paracetamol 500mg", 2, 100.0, "Medicamento"),
+            ("Alcohol en Gel", 1, 58.0, "Higiene"),
+        ]
         cliente_dict = {
             "nombre": "Juan Pérez López",
             "rfc": "PELJ900512AB1",
             "ciudad": "Guadalajara 44100",
             "correo": "juan@ejemplo.mx",
         }
-        ruta_pdf_v = generar_factura_venta(cliente_dict, productos_venta, 56.0, 0.0, sucursal, folio=999)
-        self.assertTrue(os.path.exists(ruta_pdf_v))
-        os.remove(ruta_pdf_v)
+        with warnings.catch_warnings(record=True) as capturados:
+            warnings.simplefilter("always", DeprecationWarning)
+            ruta_pdf_v = generar_factura_venta(
+                cliente_dict,
+                productos_venta,
+                158.0,
+                0.0,
+                sucursal,
+                folio=999,
+                forma_pago="28 - Tarjeta de débito",
+            )
+            productos_compra = ["Producto: 1 - Paracetamol | Proveedor: Pisa | Cantidad: 10 | Subtotal: $150.00"]
+            ruta_pdf_c = generar_factura_compra(888, productos_compra, 150.0, sucursal)
 
-        productos_compra = ["Producto: 1 - Paracetamol | Proveedor: Pisa | Cantidad: 10 | Subtotal: $150.00"]
-        ruta_pdf_c = generar_factura_compra(888, productos_compra, 150.0, sucursal)
+        dep_warnings = [w for w in capturados if issubclass(w.category, DeprecationWarning)]
+        self.assertEqual(len(dep_warnings), 0, f"Se encontraron warnings deprecados: {[str(w.message) for w in dep_warnings]}")
+        self.assertTrue(os.path.exists(ruta_pdf_v))
         self.assertTrue(os.path.exists(ruta_pdf_c))
+        os.remove(ruta_pdf_v)
         os.remove(ruta_pdf_c)
 
 

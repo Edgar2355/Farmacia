@@ -204,6 +204,7 @@ def crear_encabezado(ventana, titulo, subtitulo=""):
         font=("Segoe UI", 14, "bold"),
     )
     lbl_titulo.pack(side=tk.LEFT, padx=18, pady=(8, 2))
+    header.lbl_titulo = lbl_titulo
 
     if isinstance(ventana, tk.Toplevel):
         ventana.bind("<Escape>", lambda e: ventana.destroy())

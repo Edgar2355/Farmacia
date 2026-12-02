@@ -1,5 +1,8 @@
 import hashlib
 from ...conexion import conectar
+from ...Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.usuarios")
 
 
 def hash_password(password):
@@ -9,7 +12,29 @@ def hash_password(password):
 
 class dbUsuario:
 
+    def contar_usuarios(self):
+        """Retorna el número total de usuarios registrados (para detectar instalación nueva)."""
+        con = None
+        try:
+            con = conectar()
+            if con is None:
+                return -1
+            cursor = con.cursor(dictionary=True)
+            cursor.execute("SELECT COUNT(*) AS total FROM usuarios")
+            row = cursor.fetchone()
+            return int(row["total"]) if row else 0
+        except Exception as e:
+            logger.error("Error contar_usuarios: %s", e)
+            return -1
+        finally:
+            if con:
+                con.close()
+
     def login(self, usuario, password, sucursal_id):
+        """
+        Autentica al usuario por sucursal. Si el usuario tiene contraseña legacy en texto plano,
+        la migra automáticamente a hash SHA-256 al iniciar sesión correctamente.
+        """
         con = None
         try:
             con = conectar()
@@ -19,14 +44,36 @@ class dbUsuario:
             cursor = con.cursor(dictionary=True)
             pwd_hash = hash_password(password)
             sql = """
-            SELECT id, nombre, rol, sucursal_id
+            SELECT id, nombre, rol, sucursal_id, password
             FROM usuarios
             WHERE usuario=%s AND (password=%s OR password=%s) AND sucursal_id=%s
             """
             cursor.execute(sql, (usuario, password, pwd_hash, sucursal_id))
-            return cursor.fetchone()
+            fila = cursor.fetchone()
+
+            if fila:
+                # Migración transparente de contraseñas legacy en texto plano a SHA-256
+                if fila.get("password") == password and fila.get("password") != pwd_hash:
+                    try:
+                        cursor.execute(
+                            "UPDATE usuarios SET password=%s WHERE id=%s",
+                            (pwd_hash, fila["id"]),
+                        )
+                        con.commit()
+                        logger.info("Contraseña del usuario '%s' migrada automáticamente a SHA-256.", usuario)
+                    except Exception as mig_err:
+                        logger.warning("No se pudo migrar hash de usuario '%s': %s", usuario, mig_err)
+                        con.rollback()
+
+                return {
+                    "id": fila["id"],
+                    "nombre": fila["nombre"],
+                    "rol": fila["rol"],
+                    "sucursal_id": fila["sucursal_id"],
+                }
+            return None
         except Exception as e:
-            print("Error login:", e)
+            logger.error("Error login usuario '%s': %s", usuario, e)
             return None
         finally:
             if con:
@@ -49,7 +96,7 @@ class dbUsuario:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener_todos usuarios:", e)
+            logger.error("Error obtener_todos usuarios: %s", e)
             return []
         finally:
             if con:
@@ -75,7 +122,7 @@ class dbUsuario:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error buscar_por_texto usuarios:", e)
+            logger.error("Error buscar_por_texto usuarios: %s", e)
             return []
         finally:
             if con:
@@ -97,9 +144,12 @@ class dbUsuario:
                 (nombre, usuario, pwd_hash, rol, sucursal_id),
             )
             con.commit()
+            logger.info("Usuario '%s' (%s) registrado en sucursal %s.", usuario, rol, sucursal_id)
             return True, "Usuario registrado correctamente"
         except Exception as e:
-            print("Error insertar usuario:", e)
+            if con:
+                con.rollback()
+            logger.error("Error insertar usuario '%s': %s", usuario, e)
             return False, f"No se pudo registrar el usuario (verifique que el usuario no esté duplicado): {e}"
         finally:
             if con:
@@ -132,9 +182,12 @@ class dbUsuario:
                     (nombre, usuario, rol, sucursal_id, id_usuario),
                 )
             con.commit()
+            logger.info("Usuario ID=%s actualizado correctamente.", id_usuario)
             return True, "Usuario actualizado correctamente"
         except Exception as e:
-            print("Error actualizar usuario:", e)
+            if con:
+                con.rollback()
+            logger.error("Error actualizar usuario ID=%s: %s", id_usuario, e)
             return False, f"No se pudo actualizar el usuario: {e}"
         finally:
             if con:
@@ -149,9 +202,14 @@ class dbUsuario:
             cursor = con.cursor()
             cursor.execute("DELETE FROM usuarios WHERE id=%s", (id_usuario,))
             con.commit()
-            return cursor.rowcount > 0
+            eliminado = cursor.rowcount > 0
+            if eliminado:
+                logger.info("Usuario ID=%s eliminado.", id_usuario)
+            return eliminado
         except Exception as e:
-            print("Error eliminar usuario:", e)
+            if con:
+                con.rollback()
+            logger.error("Error eliminar usuario ID=%s: %s", id_usuario, e)
             return False
         finally:
             if con:
