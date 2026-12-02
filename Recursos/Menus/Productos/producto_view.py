@@ -154,6 +154,13 @@ class ProductosView(tk.Toplevel):
         self.cargar_proveedores()
         self.cargar_tabla()
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=lambda: self.editar() if str(self.editar_button["state"]) == "normal" else self.agregar(),
+            on_limpiar=self.limpiar,
+            widget_busqueda=self.txt_buscar,
+        )
+
     def cargar_proveedores(self):
         self.lista_proveedores = self.db.obtener_proveedores()
         nombres = [p["nombre"] for p in self.lista_proveedores]

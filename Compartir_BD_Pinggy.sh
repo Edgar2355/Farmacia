@@ -19,7 +19,7 @@ echo "======================================================================="
 echo ""
 
 # Verificar si el usuario tiene llave SSH; si no existe, generarla automáticamente
-if [ ! -f "$HOME/.ssh/id_ed25519" ] && [ ! -f "$HOME/.ssh/id_rsa" ]; then
+if [[ ! -f "$HOME/.ssh/id_ed25519" ]] && [[ ! -f "$HOME/.ssh/id_rsa" ]]; then
     echo "[Configuración única] Generando llave SSH local para conectar sin contraseña..."
     mkdir -p "$HOME/.ssh"
     chmod 700 "$HOME/.ssh"

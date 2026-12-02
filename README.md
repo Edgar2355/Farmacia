@@ -58,4 +58,4 @@ chmod +x Ejecutable.sh Compartir_BD_Pinggy.sh
 python -m unittest discover -s tests -v
 ```
 
-Consulta la documentación técnica completa, diagramas de arquitectura y manual de usuario en [DOCUMENTACION.md](DOCUMENTACION.md).
+Consulta el **[Manual de Usuario y Guía de Atajos de Teclado](MANUAL_DE_USUARIO.md)** y la documentación técnica/arquitectónica en **[DOCUMENTACION.md](DOCUMENTACION.md)**.

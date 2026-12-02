@@ -136,6 +136,13 @@ class ClientesView(tk.Toplevel):
         self.cargar_tabla()
         self.after_idle_id = None
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=self.guardar_cliente,
+            on_limpiar=self.limpiar_campos,
+            widget_busqueda=self.txt_buscar,
+        )
+
     def cargar_tabla(self, datos=None):
         self.clientes_cache = datos if datos is not None else self.db.obtener_todos()
         self._render_tabla(self.clientes_cache)

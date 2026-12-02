@@ -121,6 +121,13 @@ class CompraView(tk.Toplevel):
         self.combo_producto.bind("<<ComboboxSelected>>", self.mostrar_producto)
         self.compras_tree.bind("<<TreeviewSelect>>", self.desbloquearEliminar)
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=self.registrar_compra,
+            on_limpiar=self.limpiar,
+            widget_busqueda=self.combo_producto,
+        )
+
     def añadir(self):
         if any(c.get().strip() == "" for c in [self.combo_producto, self.entry_proveedor, self.txt_cantidad]):
             messagebox.showerror(title="Campos faltantes", message="Seleccione un producto e ingrese la cantidad.", parent=self)

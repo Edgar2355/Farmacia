@@ -1,5 +1,6 @@
-# Sistema de Diseño y Tema Visual - Farmacia CUCEI
+# Sistema de Diseño, Tema Visual y Atajos Globales de Teclado - Farmacia CUCEI
 # Paleta moderna, accesible (alto contraste WCAG AA) y ergonómica para punto de venta
+import sys
 import tkinter as tk
 from tkinter import ttk
 
@@ -21,6 +22,30 @@ CancelButtonHover = "#b91c1c"
 WarningColor = "#fef3c7"          # Fondo ámbar suave para avisos
 DangerRowBg = "#fee2e2"           # Fondo rojo suave para alertas de stock bajo
 DangerRowFg = "#991b1b"           # Texto rojo oscuro para alertas de stock bajo
+
+# Catálogo de atajos globales documentados para la ventana de ayuda (F12) y el Manual de Usuario
+CATALOGO_ATAJOS = [
+    ("Navegación Global", "F1", "Abrir Punto de Venta (POS)"),
+    ("Navegación Global", "F2", "Abrir Gestión de Clientes"),
+    ("Navegación Global", "F3", "Abrir Inventario de Productos (Gerente/Admin)"),
+    ("Navegación Global", "F4", "Abrir Compras a Proveedor (Gerente/Admin)"),
+    ("Navegación Global", "F5", "Abrir Historial y Visor de Facturas (Gerente/Admin)"),
+    ("Navegación Global", "F6", "Abrir Centro de Reportes y Corte de Caja (Gerente/Admin)"),
+    ("Navegación Global", "F7", "Abrir Directorio de Proveedores (Admin)"),
+    ("Navegación Global", "F8", "Abrir Gestión de Usuarios y Roles (Admin)"),
+    ("Navegación Global", "F9", "Abrir Administración de Sucursales (Admin)"),
+    ("Navegación Global", "Ctrl + P", "Configurar / Cambiar Túnel Pinggy.io o Servidor BD"),
+    ("Navegación Global", "F12", "Mostrar esta ventana de ayuda de Atajos de Teclado"),
+    ("Navegación Global", "Esc", "Cerrar la pestaña actual y regresar al Menú Principal"),
+    ("Acciones de Módulo", "Ctrl + F", "Enfocar el campo de búsqueda / filtro rápido"),
+    ("Acciones de Módulo", "Ctrl + S / Ctrl + Enter", "Guardar formulario, cobrar venta o exportar reporte CSV"),
+    ("Acciones de Módulo", "Ctrl + L", "Limpiar formulario o vaciar carrito actual"),
+    ("Punto de Venta / Compras", "Enter (en Cantidad)", "Añadir el producto seleccionado al carrito"),
+    ("Punto de Venta / Compras", "Supr (Delete)", "Quitar el producto seleccionado del carrito"),
+    ("Punto de Venta (POS)", "Ctrl + G", "Seleccionar cliente rápido 'Público en General'"),
+    ("Punto de Venta (POS)", "Ctrl + I", "Abrir Asistente Farmacéutico IA (Gemini)"),
+    ("Historial de Facturas", "Doble clic / Enter", "Abrir o reimprimir el PDF CFDI 4.0 seleccionado"),
+]
 
 buttonstyle = {
     "background": buttonColor,
@@ -75,8 +100,6 @@ def maximizar_ventana(ventana, ancho_base=1100, alto_base=720):
     y = max(0, (sh - alto_base) // 2)
     ventana.geometry(f"{ancho_base}x{alto_base}+{x}+{y}")
 
-    # 1. En Linux / X11 / Wayland la forma estándar de maximizar en Tk es attributes("-zoomed", True)
-    import sys
     if sys.platform.startswith("linux"):
         try:
             ventana.attributes("-zoomed", True)
@@ -84,14 +107,12 @@ def maximizar_ventana(ventana, ancho_base=1100, alto_base=720):
         except Exception:
             pass
 
-    # 2. En Windows / macOS se utiliza state("zoomed")
     try:
         ventana.state("zoomed")
         return
     except Exception:
         pass
 
-    # 3. Fallback universal a las dimensiones completas del monitor
     try:
         ventana.attributes("-zoomed", True)
     except Exception:
@@ -138,7 +159,7 @@ def aplicar_tema(ventana):
         "background": "#1e3a8a",
         "foreground": "#e2e8f0",
         "font": ("Segoe UI", 9, "bold"),
-        "padding": (10, 4),
+        "padding": (8, 4),
     }
     style.configure("NavTab.TButton", **nav_btn)
     style.map(
@@ -152,7 +173,7 @@ def aplicar_tema(ventana):
         "background": "#2563eb",
         "foreground": "#ffffff",
         "font": ("Segoe UI", 9, "bold"),
-        "padding": (10, 4),
+        "padding": (8, 4),
     }
     style.configure("NavTabActive.TButton", **nav_active)
     style.map("NavTabActive.TButton", background=[("active", "#1d4ed8")])
@@ -163,7 +184,6 @@ def aplicar_tema(ventana):
     style.configure("MenuPrincipal.TButton", **menu_btn)
     style.map("MenuPrincipal.TButton", **buttonmap)
 
-    # Estilo moderno para tablas Treeview
     style.configure(
         "Treeview",
         background=surfaceColor,
@@ -187,10 +207,112 @@ def aplicar_tema(ventana):
     return style
 
 
+def mostrar_ayuda_atajos(parent_window):
+    """Abre una ventana flotante con la guía rápida de todos los atajos de teclado (F12)."""
+    dlg = tk.Toplevel(parent_window)
+    dlg.title("Guía de Atajos de Teclado - Farmacia CUCEI")
+    centrar_ventana(dlg, 720, 520, maximizar=False)
+    dlg.configure(bg=backgroundColor)
+    dlg.transient(parent_window)
+    dlg.grab_set()
+    dlg.bind("<Escape>", lambda e: dlg.destroy())
+
+    header = tk.Frame(dlg, bg=headerColor, height=50)
+    header.pack(fill=tk.X, side=tk.TOP)
+    header.pack_propagate(False)
+    tk.Label(
+        header,
+        text="ATAJOS DE TECLADO DEL SISTEMA",
+        bg=headerColor,
+        fg="white",
+        font=("Segoe UI", 13, "bold"),
+    ).pack(side=tk.LEFT, padx=16)
+    ttk.Button(header, text="Cerrar (Esc)", style="BotonesRechazar.TButton", command=dlg.destroy).pack(side=tk.RIGHT, padx=12, pady=8)
+
+    frame_t = tk.Frame(dlg, bg=surfaceColor, bd=1, relief="solid")
+    frame_t.pack(fill=tk.BOTH, expand=True, padx=16, pady=14)
+
+    scroll = ttk.Scrollbar(frame_t, orient=tk.VERTICAL)
+    tree = ttk.Treeview(
+        frame_t,
+        columns=("Seccion", "Atajo", "Descripcion"),
+        show="headings",
+        yscrollcommand=scroll.set,
+    )
+    scroll.config(command=tree.yview)
+    scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+    tree.heading("Seccion", text="Ámbito")
+    tree.column("Seccion", width=155, anchor=tk.W)
+    tree.heading("Atajo", text="Tecla / Combinación")
+    tree.column("Atajo", width=155, anchor=tk.CENTER)
+    tree.heading("Descripcion", text="Acción")
+    tree.column("Descripcion", width=360, anchor=tk.W)
+
+    for seccion, atajo, desc in CATALOGO_ATAJOS:
+        tree.insert("", tk.END, values=(seccion, atajo, desc))
+    tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+
+def registrar_atajos_navegacion(ventana, app_master):
+    """
+    Vincula los atajos globales de navegación (F1-F9 según permisos del rol,
+    F12 para ayuda de atajos y Ctrl+P para configurar Túnel Pinggy/BD).
+    """
+    if app_master is None or not hasattr(app_master, "obtener_rutas_navegacion"):
+        return
+
+    rutas = app_master.obtener_rutas_navegacion()
+    for idx, (_etiqueta, _clase, comando) in enumerate(rutas):
+        tecla_f = f"<F{idx + 1}>"
+        ventana.bind(tecla_f, lambda e, cmd=comando: (cmd(), "break")[1])
+
+    ventana.bind("<F12>", lambda e: (mostrar_ayuda_atajos(ventana), "break")[1])
+
+    if hasattr(app_master, "abrir_config_tunel_menu"):
+        ventana.bind("<Control-p>", lambda e: (app_master.abrir_config_tunel_menu(), "break")[1])
+        ventana.bind("<Control-P>", lambda e: (app_master.abrir_config_tunel_menu(), "break")[1])
+
+
+def registrar_atajos_modulo(ventana, on_guardar=None, on_limpiar=None, widget_busqueda=None, extra=None):
+    """
+    Vincula atajos estándar dentro de cualquier módulo CRUD o POS:
+    - Ctrl+S / Ctrl+Enter: Guardar / Confirmar acción principal
+    - Ctrl+L: Limpiar formulario / Vaciar carrito
+    - Ctrl+F: Enfocar campo de búsqueda/filtro rápido
+    - extra: diccionario opcional {evento_tk: callback} (ej. {'<Control-i>': self.chat_ia})
+    """
+    if callable(on_guardar):
+        ventana.bind("<Control-s>", lambda e: (on_guardar(), "break")[1])
+        ventana.bind("<Control-S>", lambda e: (on_guardar(), "break")[1])
+        ventana.bind("<Control-Return>", lambda e: (on_guardar(), "break")[1])
+
+    if callable(on_limpiar):
+        ventana.bind("<Control-l>", lambda e: (on_limpiar(), "break")[1])
+        ventana.bind("<Control-L>", lambda e: (on_limpiar(), "break")[1])
+
+    if widget_busqueda is not None:
+        def _enfocar_busqueda(event=None):
+            widget_busqueda.focus_set()
+            try:
+                widget_busqueda.selection_range(0, tk.END)
+            except Exception:
+                pass
+            return "break"
+
+        ventana.bind("<Control-f>", _enfocar_busqueda)
+        ventana.bind("<Control-F>", _enfocar_busqueda)
+
+    if isinstance(extra, dict):
+        for secuencia, callback in extra.items():
+            if callable(callback):
+                ventana.bind(secuencia, lambda e, cb=callback: (cb(), "break")[1])
+
+
 def crear_encabezado(ventana, titulo, subtitulo=""):
     """
-    Crea una barra superior institucional con título, subtítulo, botón 'Volver al Menú Principal'
-    y una barra de pestañas de navegación rápida entre todos los módulos permitidos por el rol.
+    Crea una barra superior institucional con título, subtítulo, botón 'Volver al Menú Principal',
+    barra de pestañas de navegación rápida con sus teclas F1-F9 y registro automático de atajos globales.
     """
     header = tk.Frame(ventana, bg=headerColor, height=56)
     header.pack(fill=tk.X, side=tk.TOP)
@@ -210,7 +332,7 @@ def crear_encabezado(ventana, titulo, subtitulo=""):
         ventana.bind("<Escape>", lambda e: ventana.destroy())
         btn_volver = ttk.Button(
             header,
-            text="Volver al Menú Principal (Esc)",
+            text="Volver al Menú (Esc)",
             style="BotonesRechazar.TButton",
             command=ventana.destroy,
         )
@@ -226,38 +348,46 @@ def crear_encabezado(ventana, titulo, subtitulo=""):
         )
         lbl_sub.pack(side=tk.RIGHT, padx=14)
 
-    # Barra de navegación rápida entre pestañas si la ventana es hija del menú principal (App)
     master = getattr(ventana, "master", None)
     if isinstance(ventana, tk.Toplevel) and master is not None and hasattr(master, "obtener_rutas_navegacion"):
-        nav_bar = tk.Frame(ventana, bg="#172554", pady=5, padx=14)
+        nav_bar = tk.Frame(ventana, bg="#172554", pady=5, padx=12)
         nav_bar.pack(fill=tk.X, side=tk.TOP)
 
         tk.Label(
             nav_bar,
-            text="Navegación Rápida:",
+            text="Módulos:",
             bg="#172554",
             fg="#93c5fd",
             font=("Segoe UI", 9, "bold"),
-        ).pack(side=tk.LEFT, padx=(4, 10))
+        ).pack(side=tk.LEFT, padx=(4, 8))
 
         nombre_clase_actual = ventana.__class__.__name__
-        for etiqueta_tab, nombre_clase_destino, comando_nav in master.obtener_rutas_navegacion():
+        for idx, (etiqueta_tab, nombre_clase_destino, comando_nav) in enumerate(master.obtener_rutas_navegacion()):
             es_actual = (nombre_clase_actual == nombre_clase_destino)
             estilo_btn = "NavTabActive.TButton" if es_actual else "NavTab.TButton"
             btn_tab = ttk.Button(
                 nav_bar,
-                text=etiqueta_tab,
+                text=f"F{idx + 1} {etiqueta_tab}",
                 style=estilo_btn,
                 command=(lambda: None) if es_actual else comando_nav,
             )
-            btn_tab.pack(side=tk.LEFT, padx=3)
+            btn_tab.pack(side=tk.LEFT, padx=2)
+
+        ttk.Button(
+            nav_bar,
+            text="F12 Atajos",
+            style="NavTab.TButton",
+            command=lambda: mostrar_ayuda_atajos(ventana),
+        ).pack(side=tk.RIGHT, padx=3)
 
         if hasattr(master, "abrir_config_tunel_menu"):
             ttk.Button(
                 nav_bar,
-                text="Cambiar Túnel Pinggy / BD",
+                text="Ctrl+P Túnel BD",
                 style="NavTab.TButton",
                 command=master.abrir_config_tunel_menu,
-            ).pack(side=tk.RIGHT, padx=4)
+            ).pack(side=tk.RIGHT, padx=3)
+
+        registrar_atajos_navegacion(ventana, master)
 
     return header

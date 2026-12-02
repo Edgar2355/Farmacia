@@ -99,6 +99,13 @@ class ProveedoresView(tk.Toplevel):
 
         self.cargar()
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=lambda: self.actualizar() if self.id else self.guardar(),
+            on_limpiar=self.limpiar,
+            widget_busqueda=self.buscar_nombre,
+        )
+
     def _validar(self):
         nom = self.nombre.get().strip()
         cor = self.correo.get().strip()

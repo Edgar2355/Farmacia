@@ -149,6 +149,17 @@ class ReportesView(tk.Toplevel):
 
         self.reporte_corte_caja()
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=self.exportar_csv,
+            on_limpiar=self.limpiar_fechas,
+            widget_busqueda=self.txt_fecha_ini,
+            extra={
+                "<Control-e>": self.exportar_csv,
+                "<Control-E>": self.exportar_csv,
+            },
+        )
+
     def _fechas_filtro(self):
         ini = self.txt_fecha_ini.get().strip() or None
         fin = self.txt_fecha_fin.get().strip() or None

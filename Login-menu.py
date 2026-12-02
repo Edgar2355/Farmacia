@@ -425,9 +425,16 @@ class App(tk.Tk):
 
         ttk.Button(
             header,
-            text="Túnel Pinggy / Servidor BD",
+            text="Túnel Pinggy (Ctrl+P)",
             style="BotonesEstilo.TButton",
             command=self.abrir_config_tunel_menu,
+        ).pack(side=tk.RIGHT, padx=(0, 8), pady=14)
+
+        ttk.Button(
+            header,
+            text="Atajos (F12)",
+            style="BotonesEstilo.TButton",
+            command=lambda: estilo.mostrar_ayuda_atajos(self),
         ).pack(side=tk.RIGHT, padx=(0, 8), pady=14)
 
         # -------- BARRA DE SUCURSAL Y SERVIDOR ACTIVO --------
@@ -522,11 +529,13 @@ class App(tk.Tk):
         footer.pack(fill=tk.X, side=tk.BOTTOM)
         tk.Label(
             footer,
-            text=f"{APP_NAME} v{__version__}  |  Navegación en ventana completa con barra rápida superior y soporte Pinggy.io.",
+            text=f"{APP_NAME} v{__version__}  |  Atajos rápidos: F1-F9 Módulos  •  Ctrl+P Túnel Pinggy  •  F12 Guía de Atajos  •  Esc Volver",
             bg="#dbeafe",
             fg="#1e3a8a",
             font=("Segoe UI", 9, "bold"),
         ).pack(pady=6)
+
+        estilo.registrar_atajos_navegacion(self, self)
 
     def _salir_limpiamente(self):
         logger.info("Cierre de aplicación solicitado por el usuario '%s'.", self.sesion.get("nombre"))

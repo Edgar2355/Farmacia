@@ -85,6 +85,13 @@ class SucursalesView(tk.Toplevel):
         self.tabla.bind("<<TreeviewSelect>>", self.seleccionar_fila)
         self.cargar_tabla()
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=self.guardar_sucursal,
+            on_limpiar=self.limpiar_campos,
+            widget_busqueda=self.txt_buscar,
+        )
+
     def cargar_tabla(self, datos=None):
         self.sucursales_cache = datos if datos is not None else self.db.obtenerSucursales()
         self._render_tabla(self.sucursales_cache)

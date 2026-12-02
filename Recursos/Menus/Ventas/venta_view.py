@@ -209,6 +209,19 @@ class VentaView(tk.Toplevel):
         self.combo_producto.bind("<<ComboboxSelected>>", self.mostrar_stock)
         self.ventas_tree.bind("<<TreeviewSelect>>", self.desbloquearEliminar)
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=self.realizar_venta,
+            on_limpiar=self.limpiar_carrito,
+            widget_busqueda=self.txt_filtro_prod,
+            extra={
+                "<Control-i>": self.chat_ia,
+                "<Control-I>": self.chat_ia,
+                "<Control-g>": self.seleccionar_publico_general,
+                "<Control-G>": self.seleccionar_publico_general,
+            },
+        )
+
     def _actualizar_titulo_ticket(self):
         if hasattr(self.header_frame, "lbl_titulo"):
             self.header_frame.lbl_titulo.config(text=f"PUNTO DE VENTA (Ticket #{self.ID})")

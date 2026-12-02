@@ -98,6 +98,13 @@ class UsuariosView(tk.Toplevel):
         self.cargar_sucursales()
         self.cargar_tabla()
 
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=self.guardar,
+            on_limpiar=self.limpiar,
+            widget_busqueda=self.txt_buscar,
+        )
+
     def cargar_sucursales(self):
         self.sucursales = self.db_sucursal.obtenerSucursales()
         opciones = [f"{s['id']} - {s['direccion']}" for s in self.sucursales]

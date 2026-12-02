@@ -7,6 +7,7 @@ from unittest.mock import patch, MagicMock
 
 from Recursos import version
 from Recursos import conexion
+from Recursos import estilo
 from Recursos.Servicios.validaciones import (
     validar_entero_positivo,
     validar_flotante_positivo,
@@ -97,6 +98,40 @@ class TestContextoYConexion(unittest.TestCase):
         self.assertEqual(version.__version__, "1.0.0")
         logger = obtener_logger("farmacia.test")
         self.assertIsNotNone(logger)
+
+    def test_registro_atajos_globales_y_modulo(self):
+        self.assertGreaterEqual(len(estilo.CATALOGO_ATAJOS), 15)
+
+        fake_win = MagicMock()
+        fake_master = MagicMock()
+        fake_master.obtener_rutas_navegacion.return_value = [
+            ("Ventas", "VentaView", lambda: None),
+            ("Clientes", "ClientesView", lambda: None),
+            ("Productos", "ProductosView", lambda: None),
+        ]
+        estilo.registrar_atajos_navegacion(fake_win, fake_master)
+        teclas = [c[0][0] for c in fake_win.bind.call_args_list]
+        self.assertIn("<F1>", teclas)
+        self.assertIn("<F2>", teclas)
+        self.assertIn("<F3>", teclas)
+        self.assertIn("<F12>", teclas)
+        self.assertIn("<Control-p>", teclas)
+
+        fake_mod = MagicMock()
+        fake_entry = MagicMock()
+        estilo.registrar_atajos_modulo(
+            fake_mod,
+            on_guardar=lambda: None,
+            on_limpiar=lambda: None,
+            widget_busqueda=fake_entry,
+            extra={"<Control-i>": lambda: None},
+        )
+        teclas_mod = [c[0][0] for c in fake_mod.bind.call_args_list]
+        self.assertIn("<Control-s>", teclas_mod)
+        self.assertIn("<Control-Return>", teclas_mod)
+        self.assertIn("<Control-l>", teclas_mod)
+        self.assertIn("<Control-f>", teclas_mod)
+        self.assertIn("<Control-i>", teclas_mod)
 
     def test_lectura_y_escritura_sucursal_json(self):
         with tempfile.TemporaryDirectory() as tmpdir:

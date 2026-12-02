@@ -128,6 +128,17 @@ class FacturasView(tk.Toplevel):
         self.tabla_detalle.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         self.cargar_facturas()
+        self.tabla_facturas.bind("<Return>", lambda e: self.abrir_o_reimprimir_pdf())
+
+        estilo.registrar_atajos_modulo(
+            self,
+            on_guardar=self.abrir_o_reimprimir_pdf,
+            on_limpiar=self.cargar_facturas,
+            extra={
+                "<Control-o>": self.abrir_o_reimprimir_pdf,
+                "<Control-O>": self.abrir_o_reimprimir_pdf,
+            },
+        )
 
     def _abrir_ruta_sistema(self, ruta_str):
         if hasattr(os, "startfile"):
