@@ -42,19 +42,16 @@ def _sanitizar_latin1(texto):
 def _celda_ln(pdf, w, h, txt="", border=0, align="L", fill=False):
     """Helper moderno para fpdf2 sin parámetros deprecados (`ln=True`)."""
     txt = _sanitizar_latin1(txt)
-    if XPos is not None and YPos is not None:
-        pdf.cell(
-            w,
-            h,
-            txt,
-            border=border,
-            align=align,
-            fill=fill,
-            new_x=XPos.LMARGIN,
-            new_y=YPos.NEXT,
-        )
-    else:
-        pdf.cell(w, h, txt, border=border, align=align, fill=fill)
+    pdf.cell(
+        w,
+        h,
+        txt,
+        border=border,
+        align=align,
+        fill=fill,
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
 
 
 def _celda(pdf, w, h, txt="", border=0, align="L", fill=False):
