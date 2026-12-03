@@ -206,6 +206,58 @@ class TestContextoYConexion(unittest.TestCase):
         finally:
             conexion.cerrar_pool_conexiones()
 
+    def test_asegurar_carpetas_proyecto_y_parser_plantilla_sql(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            carpetas_tmp = (
+                base / "Facturas",
+                base / "Facturas" / "Ventas",
+                base / "Facturas" / "Compras",
+                base / "logs",
+            )
+            with patch.object(conexion, "CARPETAS_REQUERIDAS", carpetas_tmp):
+                creadas = conexion.asegurar_carpetas_proyecto()
+                self.assertEqual(len(creadas), 4)
+                for c in carpetas_tmp:
+                    self.assertTrue(c.exists())
+                # Segunda llamada es idempotente
+                self.assertEqual(conexion.asegurar_carpetas_proyecto(), [])
+
+        self.assertTrue(conexion.ARCHIVO_PLANTILLA_SQL.exists())
+        sentencias = conexion._dividir_sentencias_sql(
+            conexion.ARCHIVO_PLANTILLA_SQL.read_text(encoding="utf-8")
+        )
+        self.assertGreaterEqual(len(sentencias), 15)
+        self.assertTrue(any("CREATE TABLE `sucursales`" in s for s in sentencias))
+        self.assertTrue(any("CREATE TABLE `usuarios`" in s for s in sentencias))
+
+    @patch("Recursos.conexion.obtener_config_db")
+    @patch("Recursos.conexion.asegurar_base_datos")
+    @patch("mysql.connector.connect")
+    def test_conectar_crea_bd_automaticamente_ante_error_1049(self, mock_connect, mock_asegurar_bd, mock_cfg):
+        mock_cfg.return_value = {
+            "host": "localhost",
+            "port": 3306,
+            "user": "root",
+            "password": "",
+            "database": "dbfarmacia",
+        }
+        fake_raw = MagicMock()
+        fake_raw.is_connected.return_value = True
+        mock_connect.side_effect = [
+            Exception("1049 (42000): Unknown database 'dbfarmacia'"),
+            fake_raw,
+        ]
+
+        conexion.cerrar_pool_conexiones()
+        try:
+            con = conexion.conectar(forzar_nueva=True)
+            self.assertIsNotNone(con)
+            mock_asegurar_bd.assert_called_once()
+            self.assertEqual(mock_connect.call_count, 2)
+        finally:
+            conexion.cerrar_pool_conexiones()
+
 
 class TestDAOsTransaccionesYSeguridad(unittest.TestCase):
 

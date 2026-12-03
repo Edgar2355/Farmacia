@@ -11,6 +11,7 @@ from Recursos.conexion import (
     conectar,
     obtener_config_db,
     cerrar_pool_conexiones,
+    asegurar_entorno_inicial,
 )
 from Recursos.Servicios.contexto_sucursal import obtener_sucursal, guardar_sucursal
 from Recursos.Servicios.servidor_dialog import (
@@ -33,6 +34,7 @@ from Recursos.Menus.Reportes.reportes_view import ReportesView
 from Recursos.Menus.Facturas.facturas_view import FacturasView
 
 logger = obtener_logger("farmacia.app")
+asegurar_entorno_inicial()
 ruta = os.path.dirname(os.path.abspath(__file__))
 sucursal = obtener_sucursal()
 

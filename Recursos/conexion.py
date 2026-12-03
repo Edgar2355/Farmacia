@@ -11,6 +11,153 @@ logger = obtener_logger("farmacia.conexion")
 RUTA_RECURSOS = Path(__file__).resolve().parent
 RUTA_PROYECTO = RUTA_RECURSOS.parent
 ARCHIVO_DB_CONFIG = RUTA_RECURSOS / "db_config.json"
+ARCHIVO_PLANTILLA_SQL = RUTA_PROYECTO / "Base de datos farmacia (plantilla).sql"
+
+CARPETAS_REQUERIDAS = (
+    RUTA_PROYECTO / "Facturas",
+    RUTA_PROYECTO / "Facturas" / "Ventas",
+    RUTA_PROYECTO / "Facturas" / "Compras",
+    RUTA_PROYECTO / "logs",
+)
+
+
+def asegurar_carpetas_proyecto():
+    """Crea automáticamente las carpetas operativas necesarias si no existen."""
+    creadas = []
+    for carpeta in CARPETAS_REQUERIDAS:
+        try:
+            if not carpeta.exists():
+                carpeta.mkdir(parents=True, exist_ok=True)
+                creadas.append(str(carpeta))
+        except Exception as exc:
+            logger.warning("No se pudo crear la carpeta %s: %s", carpeta, exc)
+    if creadas:
+        logger.info("Carpetas del proyecto creadas automáticamente: %s", ", ".join(creadas))
+    return creadas
+
+
+def _dividir_sentencias_sql(contenido_sql):
+    """Divide un dump SQL de phpMyAdmin/MySQL en sentencias ejecutables limpias."""
+    lineas_limpias = []
+    for linea in contenido_sql.splitlines():
+        strip = linea.strip()
+        if not strip or strip.startswith("--"):
+            continue
+        lineas_limpias.append(linea)
+
+    texto = "\n".join(lineas_limpias)
+    sentencias = []
+    actual = []
+    en_comilla_simple = False
+    escape = False
+
+    for ch in texto:
+        actual.append(ch)
+        if escape:
+            escape = False
+            continue
+        if ch == "\\":
+            escape = True
+            continue
+        if ch == "'":
+            en_comilla_simple = not en_comilla_simple
+            continue
+        if ch == ";" and not en_comilla_simple:
+            stmt = "".join(actual).strip()
+            if stmt and stmt != ";":
+                # Omitir directivas de transacción del dump para controlar commit desde Python
+                upper = stmt.upper()
+                if not (
+                    upper.startswith("START TRANSACTION")
+                    or upper == "COMMIT;"
+                    or upper.startswith("SET AUTOCOMMIT")
+                    or upper.startswith("/*!")
+                ):
+                    sentencias.append(stmt)
+            actual = []
+
+    resto = "".join(actual).strip()
+    if resto and not resto.startswith("/*!"):
+        sentencias.append(resto)
+    return sentencias
+
+
+def asegurar_base_datos(cfg=None, ssl_disabled=None):
+    """
+    Verifica si la base de datos configurada existe en MySQL; si no existe (o está vacía),
+    la crea automáticamente e importa las tablas desde 'Base de datos farmacia (plantilla).sql'
+    sin modificar el archivo SQL original.
+    """
+    import mysql.connector
+
+    asegurar_carpetas_proyecto()
+    if cfg is None:
+        cfg = obtener_config_db()
+
+    db_name = str(cfg.get("database") or "dbfarmacia").strip()
+    if not re.match(r"^[A-Za-z0-9_]+$", db_name):
+        raise ValueError(f"Nombre de base de datos no válido: {db_name!r}")
+
+    es_remoto = str(cfg.get("host", "localhost")).lower() not in ("localhost", "127.0.0.1")
+    kwargs = {
+        "host": cfg["host"],
+        "user": cfg["user"],
+        "password": cfg["password"],
+        "port": int(cfg["port"]),
+        "connection_timeout": 20 if es_remoto else 5,
+        "autocommit": True,
+        "use_pure": True,
+    }
+    if ssl_disabled is not None:
+        kwargs["ssl_disabled"] = ssl_disabled
+
+    raw = mysql.connector.connect(**kwargs)
+    try:
+        cur = raw.cursor()
+        cur.execute(
+            f"CREATE DATABASE IF NOT EXISTS `{db_name}` "
+            "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        )
+        cur.execute(f"USE `{db_name}`")
+        cur.execute("SHOW TABLES")
+        tablas_existentes = cur.fetchall()
+
+        if not tablas_existentes:
+            if not ARCHIVO_PLANTILLA_SQL.exists():
+                raise FileNotFoundError(
+                    f"No se encontró la plantilla SQL para inicializar '{db_name}': {ARCHIVO_PLANTILLA_SQL}"
+                )
+            contenido = ARCHIVO_PLANTILLA_SQL.read_text(encoding="utf-8")
+            sentencias = _dividir_sentencias_sql(contenido)
+            for stmt in sentencias:
+                cur.execute(stmt)
+            logger.info(
+                "Base de datos '%s' creada e inicializada automáticamente (%d sentencias SQL).",
+                db_name,
+                len(sentencias),
+            )
+            return True
+        return False
+    finally:
+        try:
+            raw.close()
+        except Exception:
+            pass
+
+
+def asegurar_entorno_inicial():
+    """
+    Asegura al iniciar la aplicación que existan las carpetas operativas (Facturas, logs)
+    y, si la conexión configurada es local, crea e importa la base de datos si falta o está vacía.
+    Nunca interrumpe el arranque si MySQL local está apagado (ej. uso mediante Pinggy).
+    """
+    asegurar_carpetas_proyecto()
+    try:
+        cfg = obtener_config_db()
+        if str(cfg.get("host", "localhost")).lower() in ("localhost", "127.0.0.1"):
+            asegurar_base_datos(cfg)
+    except Exception as exc:
+        logger.debug("Inicialización automática de BD local omitida en arranque: %s", exc)
 
 try:
     from dotenv import load_dotenv
@@ -245,6 +392,7 @@ def conectar(forzar_nueva=False):
 
     raw_conn = None
     ultimo_error = None
+    db_inicializada = False
     for idx, ssl_dis in enumerate(orden_ssl):
         kwargs_intento = dict(base_kwargs)
         if ssl_dis is not None:
@@ -255,6 +403,25 @@ def conectar(forzar_nueva=False):
         except Exception as exc:
             ultimo_error = exc
             msg_low = str(exc).lower()
+
+            # Si MySQL responde 1049 (Unknown database), crear la BD e importar la plantilla SQL
+            if not db_inicializada and ("1049" in msg_low or "unknown database" in msg_low):
+                db_inicializada = True
+                try:
+                    logger.info(
+                        "Base de datos '%s' no existe en %s:%s; inicializando automáticamente...",
+                        cfg["database"],
+                        cfg["host"],
+                        cfg["port"],
+                    )
+                    asegurar_base_datos(cfg, ssl_disabled=ssl_dis)
+                    raw_conn = mysql.connector.connect(**kwargs_intento)
+                    break
+                except Exception as exc_init:
+                    logger.error("Error al inicializar automáticamente la BD '%s': %s", cfg["database"], exc_init)
+                    ultimo_error = exc_init
+                    raise
+
             es_error_handshake = any(
                 tok in msg_low
                 for tok in ("2013", "2055", "3159", "lost connection", "ssl", "tls", "secure transport", "eof")
