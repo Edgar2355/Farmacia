@@ -219,19 +219,60 @@ def conectar(forzar_nueva=False):
             cerrar_pool_conexiones()
 
     cerrar_pool_conexiones()
-    es_remoto = cfg["host"] not in ("localhost", "127.0.0.1")
-    timeout_seg = 8 if es_remoto else 4
+    host_lower = str(cfg["host"]).lower()
+    es_remoto = host_lower not in ("localhost", "127.0.0.1")
+    es_tunel_ssh = any(dom in host_lower for dom in ("pinggy", "ngrok"))
+    timeout_seg = 20 if es_remoto else 5
 
-    raw_conn = mysql.connector.connect(
-        host=cfg["host"],
-        user=cfg["user"],
-        password=cfg["password"],
-        database=cfg["database"],
-        port=int(cfg["port"]),
-        connection_timeout=timeout_seg,
-        autocommit=False,
-        use_pure=True,
-    )
+    base_kwargs = {
+        "host": cfg["host"],
+        "user": cfg["user"],
+        "password": cfg["password"],
+        "database": cfg["database"],
+        "port": int(cfg["port"]),
+        "connection_timeout": timeout_seg,
+        "autocommit": False,
+        "use_pure": True,
+    }
+
+    # En túneles TCP cifrados por SSH (Pinggy/Ngrok) sin contraseña, evitar doble handshake TLS
+    # reduce latencia y evita cortes 2013 por firewalls/antivirus en puertos altos; si el servidor
+    # exige transporte seguro o falla el primer modo, se hace fallback automático al modo alterno.
+    if es_remoto:
+        orden_ssl = (True, False) if (es_tunel_ssh and not cfg["password"]) else (False, True)
+    else:
+        orden_ssl = (None,)
+
+    raw_conn = None
+    ultimo_error = None
+    for idx, ssl_dis in enumerate(orden_ssl):
+        kwargs_intento = dict(base_kwargs)
+        if ssl_dis is not None:
+            kwargs_intento["ssl_disabled"] = ssl_dis
+        try:
+            raw_conn = mysql.connector.connect(**kwargs_intento)
+            break
+        except Exception as exc:
+            ultimo_error = exc
+            msg_low = str(exc).lower()
+            es_error_handshake = any(
+                tok in msg_low
+                for tok in ("2013", "2055", "3159", "lost connection", "ssl", "tls", "secure transport", "eof")
+            )
+            if idx + 1 < len(orden_ssl) and es_error_handshake:
+                logger.warning(
+                    "Reintentando conexión MySQL a %s:%s con ssl_disabled=%s tras error: %s",
+                    cfg["host"],
+                    cfg["port"],
+                    orden_ssl[idx + 1],
+                    exc,
+                )
+                continue
+            raise
+
+    if raw_conn is None and ultimo_error is not None:
+        raise ultimo_error
+
     logger.info("Conexión MySQL establecida con %s:%s (autocommit=False)", cfg["host"], cfg["port"])
     _CONEXION_ACTIVA = ConexionPersistenteWrapper(raw_conn)
     _FIRMA_CONFIG_ACTIVA = firma

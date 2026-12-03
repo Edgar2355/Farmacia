@@ -32,7 +32,7 @@ if not exist "%USERPROFILE%\.ssh\id_ed25519" (
 echo Conectando con el servidor de Pinggy.io, espera unos segundos...
 echo.
 
-ssh -p 443 -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ServerAliveInterval=30 -R0:localhost:3306 tcp@a.pinggy.io
+ssh -p 443 -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ServerAliveInterval=30 -R0:127.0.0.1:3306 tcp@a.pinggy.io
 
 echo.
 echo [Aviso] El tunel de Pinggy se ha cerrado.

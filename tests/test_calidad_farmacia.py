@@ -176,6 +176,36 @@ class TestContextoYConexion(unittest.TestCase):
         wrapper.cerrar_definitivamente()
         raw_mock.close.assert_called_once()
 
+    @patch("Recursos.conexion.obtener_config_db")
+    @patch("mysql.connector.connect")
+    def test_conectar_remoto_reintenta_ssl_tras_error_2013(self, mock_connect, mock_cfg):
+        mock_cfg.return_value = {
+            "host": "demo-abc.run.pinggy-free.link",
+            "port": 45113,
+            "user": "root",
+            "password": "secret",
+            "database": "dbfarmacia",
+        }
+        fake_raw = MagicMock()
+        fake_raw.is_connected.return_value = True
+        mock_connect.side_effect = [
+            Exception("2013: Lost connection to MySQL server during query"),
+            fake_raw,
+        ]
+
+        conexion.cerrar_pool_conexiones()
+        try:
+            con = conexion.conectar(forzar_nueva=True)
+            self.assertIsNotNone(con)
+            self.assertEqual(mock_connect.call_count, 2)
+            primer_kwargs = mock_connect.call_args_list[0].kwargs
+            segundo_kwargs = mock_connect.call_args_list[1].kwargs
+            self.assertEqual(primer_kwargs["connection_timeout"], 20)
+            self.assertFalse(primer_kwargs["ssl_disabled"])
+            self.assertTrue(segundo_kwargs["ssl_disabled"])
+        finally:
+            conexion.cerrar_pool_conexiones()
+
 
 class TestDAOsTransaccionesYSeguridad(unittest.TestCase):
 

@@ -31,7 +31,7 @@ fi
 echo "Conectando con el servidor de Pinggy.io, espera unos segundos..."
 echo ""
 
-ssh -p 443 -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R0:localhost:3306 tcp@a.pinggy.io
+ssh -p 443 -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R0:127.0.0.1:3306 tcp@a.pinggy.io
 
 echo ""
 echo "[Aviso] El túnel de Pinggy se ha cerrado."
