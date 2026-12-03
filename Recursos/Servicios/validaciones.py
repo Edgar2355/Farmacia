@@ -67,7 +67,7 @@ def calcular_descuento_y_puntos(puntos_actuales, total_venta):
     """
     Regla de negocio de fidelidad:
     - Si el cliente tiene >= 50 puntos, obtiene 10% de descuento y sus puntos se reinician a 0.
-    - Si tiene < 50 puntos y la compra supera $500, acumula 10 puntos adicionales.
+    - Si tiene < 50 puntos, acumula automáticamente 2 puntos por cada $100.00 MXN de compra.
     Retorna (descuento, nuevos_puntos, total_final).
     """
     puntos = int(puntos_actuales or 0)
@@ -78,7 +78,8 @@ def calcular_descuento_y_puntos(puntos_actuales, total_venta):
         descuento = round(total * 0.10, 2)
         nuevos_puntos = 0
     else:
-        nuevos_puntos = puntos + (10 if total > 500 else 0)
+        puntos_ganados = int(total // 100) * 2 if total >= 100 else 0
+        nuevos_puntos = puntos + puntos_ganados
 
     total_final = round(total - descuento, 2)
     return descuento, nuevos_puntos, total_final

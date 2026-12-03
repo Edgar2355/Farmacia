@@ -160,7 +160,7 @@ La base de datos `dbfarmacia` en MySQL / MariaDB está compuesta por **8 tablas 
 - **Regla de Negocio de Puntos**:
   - Al seleccionar un cliente, muestra sus puntos actuales.
   - Si el cliente tiene **$\ge 50$ puntos**, aplica automáticamente un **10% de descuento** en tiempo real en el desglose inferior y reinicia sus puntos a `0` al confirmar la venta.
-  - Si tiene **$< 50$ puntos** y la compra supera **$500.00 MXN**, acumula **+10 puntos**.
+  - Si tiene **$< 50$ puntos**, acumula automáticamente **+2 puntos por cada $100.00 MXN** de compra (por ejemplo, una compra de `$350.00` suma `+6` puntos).
 - **Control Sanitario de Recetas**: Si un medicamento tiene activo el campo `receta = 1`, solicita confirmación obligatoria de presentación de receta médica antes de agregarlo al carrito.
 - **Asistente Farmacéutico IA (Gemini)**: Ventana de consulta en tiempo real que recibe en su prompt de sistema el catálogo y stock real de la sucursal activa para recomendar productos disponibles.
 

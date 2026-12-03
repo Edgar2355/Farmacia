@@ -151,10 +151,12 @@ class dbVenta:
                 con.rollback()
                 return False, "Cliente no encontrado"
 
+            puntos_anteriores = int(cliente.get("puntos") or 0)
             descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(
-                cliente.get("puntos", 0),
+                puntos_anteriores,
                 total,
             )
+            puntos_ganados = max(0, nuevos_puntos - puntos_anteriores) if descuento == 0 else 0
 
             factor_descuento = (total_final / float(total)) if float(total) > 0 else 1.0
             productos_para_factura = []
@@ -259,12 +261,18 @@ class dbVenta:
                     async_send=True,
                 )
 
+            detalle_puntos = (
+                f"Puntos canjeados (10% desc.) | Saldo actual: {nuevos_puntos} pts"
+                if descuento > 0
+                else f"Puntos agregados: +{puntos_ganados} pts | Saldo actual: {nuevos_puntos} pts"
+            )
             msg_exito = (
                 f"Venta #{id_venta} realizada correctamente.\n"
                 f"Forma de pago: {forma_pago}\n"
                 f"Subtotal: ${float(total):.2f}\n"
                 f"Descuento por puntos: -${descuento:.2f}\n"
                 f"Total pagado: ${total_final:.2f}\n"
+                f"{detalle_puntos}\n"
                 f"Factura PDF guardada en: {archivo}"
             )
             return True, msg_exito

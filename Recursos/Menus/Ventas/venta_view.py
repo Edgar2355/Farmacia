@@ -284,7 +284,7 @@ class VentaView(tk.Toplevel):
                     )
                 else:
                     self.lbl_puntos_cliente.config(
-                        text=f"Puntos acumulados: {self.puntos_cliente_actual} (50 pts para 10% desc.)",
+                        text=f"Puntos: {self.puntos_cliente_actual} (+2 pts por cada $100 | 50 pts = 10% desc.)",
                         bg="#dbeafe",
                         fg="#1e3a8a",
                     )
@@ -517,11 +517,13 @@ class VentaView(tk.Toplevel):
             producto = self.ventas_tree.item(item, "values")
             subtotal += float(producto[-1])
 
-        descuento, _, total_final = calcular_descuento_y_puntos(self.puntos_cliente_actual, subtotal)
+        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(self.puntos_cliente_actual, subtotal)
         self.total_final_actual = total_final
         porcentaje_txt = "10%" if descuento > 0 else "0%"
+        pts_ganar = max(0, nuevos_puntos - self.puntos_cliente_actual) if descuento == 0 else 0
+        pts_txt = f"   |   Puntos a ganar: +{pts_ganar} pts" if descuento == 0 else "   |   Canje de puntos aplicado"
         self.lbl_resumen_desglose.config(
-            text=f"Subtotal: ${subtotal:.2f}   |   Descuento por puntos ({porcentaje_txt}): -${descuento:.2f}"
+            text=f"Subtotal: ${subtotal:.2f}   |   Descuento ({porcentaje_txt}): -${descuento:.2f}{pts_txt}"
         )
         self.str_total.set(f"TOTAL A PAGAR: ${total_final:.2f}")
         self.actualizar_cambio()

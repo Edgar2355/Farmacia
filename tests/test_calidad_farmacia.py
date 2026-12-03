@@ -76,20 +76,32 @@ class TestValidaciones(unittest.TestCase):
         self.assertFalse(validar_telefono("abcdefg")[0])
 
     def test_calcular_descuento_y_puntos(self):
+        # Con >= 50 puntos: 10% de descuento y puntos reiniciados a 0
         descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(50, 1000.0)
         self.assertEqual(descuento, 100.0)
         self.assertEqual(nuevos_puntos, 0)
         self.assertEqual(total_final, 900.0)
 
+        # Por cada $100 de compra se agregan 2 puntos automáticamente
         descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(20, 600.0)
         self.assertEqual(descuento, 0.0)
-        self.assertEqual(nuevos_puntos, 30)
+        self.assertEqual(nuevos_puntos, 32)  # 20 + (6 * 2)
         self.assertEqual(total_final, 600.0)
 
-        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(20, 300.0)
+        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(10, 250.0)
         self.assertEqual(descuento, 0.0)
-        self.assertEqual(nuevos_puntos, 20)
-        self.assertEqual(total_final, 300.0)
+        self.assertEqual(nuevos_puntos, 14)  # 10 + (2 * 2)
+        self.assertEqual(total_final, 250.0)
+
+        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(5, 100.0)
+        self.assertEqual(descuento, 0.0)
+        self.assertEqual(nuevos_puntos, 7)  # 5 + (1 * 2)
+        self.assertEqual(total_final, 100.0)
+
+        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(5, 99.99)
+        self.assertEqual(descuento, 0.0)
+        self.assertEqual(nuevos_puntos, 5)  # menor a $100 -> +0 pts
+        self.assertEqual(total_final, 99.99)
 
 
 class TestContextoYConexion(unittest.TestCase):

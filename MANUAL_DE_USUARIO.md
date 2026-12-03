@@ -117,7 +117,7 @@ El sistema está diseñado para operarse casi completamente desde el teclado. Pu
 ### 5.1 Punto de Venta (POS) y Asistente Farmacéutico IA (`F1`)
 1. **Selecciona un cliente** en el desplegable o presiona **`Ctrl + G`** (botón *Público General*). En pantalla verás sus puntos acumulados:
    - Si tiene **50 puntos o más**, se aplica automáticamente un **10% de descuento** en el total y sus puntos se reinician a `0`.
-   - Si tiene menos de 50 puntos y su compra supera **$500.00 MXN**, acumula **+10 puntos**.
+   - Si tiene menos de 50 puntos, acumula automáticamente **+2 puntos por cada $100.00 MXN** de compra (por ejemplo, `$250` suman `+4` puntos).
 2. **Busca el producto**: Presiona **`Ctrl + F`**, escribe parte del nombre o categoría para filtrar y selecciónalo. El cursor saltará automáticamente a **Cantidad**.
 3. **Añade al carrito**: Escribe la cantidad y presiona **`Enter`**.
    - Si el producto requiere **receta médica**, aparecerá una confirmación obligatoria antes de agregarlo.
