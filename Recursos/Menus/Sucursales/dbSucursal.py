@@ -1,4 +1,7 @@
 from ...conexion import conectar
+from ...Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.sucursales")
 
 
 class dbSucursal:
@@ -13,7 +16,7 @@ class dbSucursal:
             cursor.execute("SELECT * FROM sucursales ORDER BY id ASC")
             return cursor.fetchall()
         except Exception as e:
-            print("Error al cargar todas las sucursales:", e)
+            logger.error("Error al cargar todas las sucursales: %s", e)
             return []
         finally:
             if con:
@@ -29,7 +32,7 @@ class dbSucursal:
             cursor.execute("SELECT * FROM sucursales WHERE id=%s", (criterio,))
             return cursor.fetchone()
         except Exception as e:
-            print("Error buscar sucursal:", e)
+            logger.error("Error buscar sucursal ID=%s: %s", criterio, e)
             return None
         finally:
             if con:
@@ -49,7 +52,7 @@ class dbSucursal:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error buscar_por_texto sucursales:", e)
+            logger.error("Error buscar_por_texto sucursales: %s", e)
             return []
         finally:
             if con:
@@ -66,7 +69,9 @@ class dbSucursal:
             con.commit()
             return True
         except Exception as e:
-            print("Error insertar sucursal:", e)
+            if con:
+                con.rollback()
+            logger.error("Error insertar sucursal: %s", e)
             return False
         finally:
             if con:
@@ -86,7 +91,9 @@ class dbSucursal:
             con.commit()
             return True
         except Exception as e:
-            print("Error actualizar sucursal:", e)
+            if con:
+                con.rollback()
+            logger.error("Error actualizar sucursal ID=%s: %s", id_sucursal, e)
             return False
         finally:
             if con:
@@ -104,7 +111,9 @@ class dbSucursal:
             con.commit()
             return cursor.rowcount > 0
         except Exception as e:
-            print("Error eliminar sucursal:", e)
+            if con:
+                con.rollback()
+            logger.error("Error eliminar sucursal ID=%s: %s", id_sucursal, e)
             return False
         finally:
             if con:

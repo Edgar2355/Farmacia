@@ -63,17 +63,31 @@ def validar_telefono(telefono, obligatorio=True):
     return True, ""
 
 
-def calcular_descuento_y_puntos(puntos_actuales, total_venta):
+def es_cliente_publico_general(cliente_o_nombre, rfc=None):
+    """Determina si el cliente corresponde al genérico 'Público en General' (excluido de puntos)."""
+    if isinstance(cliente_o_nombre, dict):
+        nombre = str(cliente_o_nombre.get("nombre") or "").strip().lower()
+        rfc_val = str(cliente_o_nombre.get("rfc") or "").strip().upper()
+    else:
+        nombre = str(cliente_o_nombre or "").strip().lower()
+        rfc_val = str(rfc or "").strip().upper()
+    return nombre in ("público en general", "publico en general") or rfc_val == "XAXX010101000"
+
+
+def calcular_descuento_y_puntos(puntos_actuales, total_venta, es_publico_general=False):
     """
     Regla de negocio de fidelidad:
+    - Si es 'Público en General', no acumula ni canjea puntos (descuento = 0, puntos = 0).
     - Si el cliente tiene >= 50 puntos, obtiene 10% de descuento y sus puntos se reinician a 0.
     - Si tiene < 50 puntos, acumula automáticamente 2 puntos por cada $100.00 MXN de compra.
     Retorna (descuento, nuevos_puntos, total_final).
     """
     puntos = int(puntos_actuales or 0)
     total = float(total_venta or 0.0)
-    descuento = 0.0
+    if es_publico_general:
+        return 0.0, 0, round(total, 2)
 
+    descuento = 0.0
     if puntos >= 50:
         descuento = round(total * 0.10, 2)
         nuevos_puntos = 0

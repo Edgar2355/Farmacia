@@ -209,7 +209,8 @@ class UsuariosView(tk.Toplevel):
             self.limpiar()
             self.cargar_tabla()
         else:
-            messagebox.showerror("Error", "No se pudo eliminar el usuario", parent=self)
+            msg_err = getattr(self.db, "ultimo_error", "") or "No se pudo eliminar el usuario"
+            messagebox.showerror("Error", msg_err, parent=self)
 
     def limpiar(self):
         self.id_seleccionado = None

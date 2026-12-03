@@ -8,6 +8,7 @@ from ..conexion import (
     obtener_config_db,
     guardar_config_db,
     parsear_url_tunel,
+    asegurar_base_datos,
 )
 
 
@@ -114,6 +115,8 @@ def abrir_dialogo_config_servidor(parent_window, on_success_callback=None):
         )
 
         try:
+            if str(host).lower() in ("localhost", "127.0.0.1"):
+                asegurar_base_datos(obtener_config_db())
             con = conectar(forzar_nueva=True)
             if con:
                 con.close()

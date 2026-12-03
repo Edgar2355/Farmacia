@@ -194,12 +194,33 @@ class dbUsuario:
                 con.close()
 
     def eliminar(self, id_usuario):
+        self.ultimo_error = ""
         con = None
         try:
             con = conectar()
             if con is None:
+                self.ultimo_error = "Sin conexión a la base de datos."
                 return False
-            cursor = con.cursor()
+            cursor = con.cursor(dictionary=True)
+            cursor.execute("SELECT rol FROM usuarios WHERE id=%s", (id_usuario,))
+            objetivo = cursor.fetchone()
+            if not objetivo:
+                self.ultimo_error = "Usuario no encontrado."
+                return False
+
+            rol_obj = str(objetivo.get("rol") or "").strip().lower()
+            if rol_obj in ("administrador", "admin"):
+                cursor.execute(
+                    "SELECT COUNT(*) AS total FROM usuarios WHERE LOWER(rol) IN ('administrador', 'admin')"
+                )
+                fila_cnt = cursor.fetchone()
+                total_admins = int(fila_cnt["total"]) if fila_cnt else 0
+                if total_admins <= 1:
+                    con.rollback()
+                    self.ultimo_error = "No se puede eliminar el último Administrador del sistema."
+                    logger.warning("Intento bloqueado de eliminar al último Administrador (ID=%s).", id_usuario)
+                    return False
+
             cursor.execute("DELETE FROM usuarios WHERE id=%s", (id_usuario,))
             con.commit()
             eliminado = cursor.rowcount > 0
@@ -209,6 +230,7 @@ class dbUsuario:
         except Exception as e:
             if con:
                 con.rollback()
+            self.ultimo_error = f"No se pudo eliminar el usuario: {e}"
             logger.error("Error eliminar usuario ID=%s: %s", id_usuario, e)
             return False
         finally:

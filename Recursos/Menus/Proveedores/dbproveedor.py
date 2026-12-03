@@ -1,4 +1,7 @@
 from ...conexion import conectar
+from ...Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.proveedores")
 
 
 class DBProveedor:
@@ -13,7 +16,9 @@ class DBProveedor:
             con.commit()
             return True
         except Exception as e:
-            print("Error insertar proveedor:", e)
+            if con:
+                con.rollback()
+            logger.error("Error insertar proveedor '%s': %s", proveedor.nombre, e)
             return False
         finally:
             if con:
@@ -27,7 +32,7 @@ class DBProveedor:
             cursor.execute("SELECT id, nombre, correo, telefono, direccion FROM proveedores ORDER BY id ASC")
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener proveedores:", e)
+            logger.error("Error obtener proveedores: %s", e)
             return []
         finally:
             if con:
@@ -46,7 +51,9 @@ class DBProveedor:
             con.commit()
             return True
         except Exception as e:
-            print("Error actualizar proveedor:", e)
+            if con:
+                con.rollback()
+            logger.error("Error actualizar proveedor ID=%s: %s", proveedor.id, e)
             return False
         finally:
             if con:
@@ -60,7 +67,10 @@ class DBProveedor:
             cursor.execute("DELETE FROM proveedores WHERE id=%s", (id_proveedor,))
             con.commit()
             return cursor.rowcount > 0
-        except Exception:
+        except Exception as e:
+            if con:
+                con.rollback()
+            logger.error("Error eliminar proveedor ID=%s: %s", id_proveedor, e)
             return False
         finally:
             if con:
@@ -77,7 +87,8 @@ class DBProveedor:
                 (id_proveedor,),
             )
             return cursor.fetchall()
-        except Exception:
+        except Exception as e:
+            logger.error("Error buscar_por_id proveedor: %s", e)
             return []
         finally:
             if con:
@@ -93,7 +104,8 @@ class DBProveedor:
                 ("%" + nombre + "%",),
             )
             return cursor.fetchall()
-        except Exception:
+        except Exception as e:
+            logger.error("Error buscar_por_nombre proveedor: %s", e)
             return []
         finally:
             if con:
@@ -109,7 +121,8 @@ class DBProveedor:
                 ("%" + correo + "%",),
             )
             return cursor.fetchall()
-        except Exception:
+        except Exception as e:
+            logger.error("Error buscar_por_correo proveedor: %s", e)
             return []
         finally:
             if con:

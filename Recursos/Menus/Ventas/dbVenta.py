@@ -1,6 +1,6 @@
 from ...conexion import conectar
 from ...Servicios.contexto_sucursal import obtener_sucursal
-from ...Servicios.validaciones import calcular_descuento_y_puntos
+from ...Servicios.validaciones import calcular_descuento_y_puntos, es_cliente_publico_general
 from ...Servicios.logger import obtener_logger
 from .factura import generar_factura_venta
 from ..Compras.email_service import enviar_factura
@@ -151,12 +151,14 @@ class dbVenta:
                 con.rollback()
                 return False, "Cliente no encontrado"
 
+            es_pub_gen = es_cliente_publico_general(cliente)
             puntos_anteriores = int(cliente.get("puntos") or 0)
             descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(
                 puntos_anteriores,
                 total,
+                es_publico_general=es_pub_gen,
             )
-            puntos_ganados = max(0, nuevos_puntos - puntos_anteriores) if descuento == 0 else 0
+            puntos_ganados = max(0, nuevos_puntos - puntos_anteriores) if (descuento == 0 and not es_pub_gen) else 0
 
             factor_descuento = (total_final / float(total)) if float(total) > 0 else 1.0
             productos_para_factura = []
@@ -261,11 +263,12 @@ class dbVenta:
                     async_send=True,
                 )
 
-            detalle_puntos = (
-                f"Puntos canjeados (10% desc.) | Saldo actual: {nuevos_puntos} pts"
-                if descuento > 0
-                else f"Puntos agregados: +{puntos_ganados} pts | Saldo actual: {nuevos_puntos} pts"
-            )
+            if es_pub_gen:
+                detalle_puntos = "Venta a Público en General (no acumula puntos)"
+            elif descuento > 0:
+                detalle_puntos = f"Puntos canjeados (10% desc.) | Saldo actual: {nuevos_puntos} pts"
+            else:
+                detalle_puntos = f"Puntos agregados: +{puntos_ganados} pts | Saldo actual: {nuevos_puntos} pts"
             msg_exito = (
                 f"Venta #{id_venta} realizada correctamente.\n"
                 f"Forma de pago: {forma_pago}\n"

@@ -14,6 +14,7 @@ from Recursos.Servicios.validaciones import (
     validar_correo,
     validar_telefono,
     calcular_descuento_y_puntos,
+    es_cliente_publico_general,
 )
 from Recursos.Servicios import contexto_sucursal
 from Recursos.Servicios.logger import obtener_logger
@@ -22,6 +23,8 @@ from Recursos.Menus.Sucursales.dbSucursal import dbSucursal
 from Recursos.Menus.Productos.dbproducto import dbProducto
 from Recursos.Menus.Proveedores.proveedor import Proveedor
 from Recursos.Menus.Proveedores.dbproveedor import DBProveedor
+from Recursos.Menus.Compras.dbCompra import dbCompra
+from Recursos.Menus.Compras import email_service
 from Recursos.Menus.Ventas.dbVenta import dbVenta
 from Recursos.Menus.Ventas.factura import (
     generar_factura_venta,
@@ -102,6 +105,16 @@ class TestValidaciones(unittest.TestCase):
         self.assertEqual(descuento, 0.0)
         self.assertEqual(nuevos_puntos, 5)  # menor a $100 -> +0 pts
         self.assertEqual(total_final, 99.99)
+
+    def test_publico_general_no_acumula_ni_canjea_puntos(self):
+        self.assertTrue(es_cliente_publico_general({"nombre": "Público en General", "rfc": "XAXX010101000"}))
+        self.assertFalse(es_cliente_publico_general({"nombre": "Edgar", "rfc": "ESHE000101AB1"}))
+        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(
+            60, 500.0, es_publico_general=True
+        )
+        self.assertEqual(descuento, 0.0)
+        self.assertEqual(nuevos_puntos, 0)
+        self.assertEqual(total_final, 500.0)
 
 
 class TestContextoYConexion(unittest.TestCase):
@@ -417,6 +430,55 @@ class TestDAOsTransaccionesYSeguridad(unittest.TestCase):
         self.assertEqual(datos["folio"], 42)
         self.assertEqual(datos["total"], 80.0)
         self.assertEqual(datos["productos"][0][3], "Medicamento")
+
+    @patch("Recursos.Menus.Usuarios.dbUsuario.conectar")
+    def test_no_permite_eliminar_ultimo_administrador(self, mock_conectar):
+        mock_con = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchone.side_effect = [
+            {"rol": "Administrador"},
+            {"total": 1},
+        ]
+        mock_con.cursor.return_value = mock_cursor
+        mock_conectar.return_value = mock_con
+
+        dao = dbUsuario()
+        ok = dao.eliminar(1)
+        self.assertFalse(ok)
+        self.assertIn("último Administrador", dao.ultimo_error)
+        mock_con.rollback.assert_called()
+        mock_con.commit.assert_not_called()
+
+    @patch("Recursos.Menus.Compras.dbCompra.conectar")
+    @patch("Recursos.Menus.Compras.dbCompra.obtener_sucursal")
+    def test_compra_rollback_si_producto_no_existe_en_sucursal(self, mock_suc, mock_conectar):
+        mock_suc.return_value = {"id": 1, "direccion": "CUCEI"}
+        mock_con = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.fetchone.side_effect = [
+            {"siguiente_id": 5},
+            None,  # SELECT id FROM productos ... FOR UPDATE no encontró el producto
+        ]
+        mock_cursor.fetchall.side_effect = [
+            [],  # mapa_productos
+            [],  # mapa_proveedores
+        ]
+        mock_con.cursor.return_value = mock_cursor
+        mock_conectar.return_value = mock_con
+
+        dao = dbCompra()
+        ok, msg = dao.registrar_multiple(5, [(999, 1, 10, 200.0)], {})
+        self.assertFalse(ok)
+        self.assertIn("no encontrado", msg)
+        mock_con.rollback.assert_called()
+        mock_con.commit.assert_not_called()
+
+    @patch("Recursos.Menus.Compras.email_service.smtplib.SMTP")
+    def test_smtp_omite_conexion_si_falta_password(self, mock_smtp):
+        with patch.object(email_service, "SMTP_PASS", ""):
+            enviado = email_service._enviar_mensaje_smtp("cliente@ejemplo.mx", MagicMock())
+            self.assertFalse(enviado)
+            mock_smtp.assert_not_called()
 
 
 class TestGeneracionFacturasCFDI(unittest.TestCase):

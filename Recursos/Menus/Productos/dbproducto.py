@@ -1,5 +1,8 @@
 from ...conexion import conectar
 from ...Servicios.contexto_sucursal import obtener_sucursal
+from ...Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.productos")
 
 
 class dbProducto:
@@ -30,7 +33,7 @@ class dbProducto:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener_todos productos:", e)
+            logger.error("Error obtener_todos productos: %s", e)
             return []
         finally:
             if con:
@@ -57,7 +60,7 @@ class dbProducto:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error buscar_por_texto productos:", e)
+            logger.error("Error buscar_por_texto productos: %s", e)
             return []
         finally:
             if con:
@@ -94,7 +97,7 @@ class dbProducto:
                 dato = cursor.fetchone()
             return dato
         except Exception as e:
-            print("Error buscar producto:", e)
+            logger.error("Error buscar producto '%s': %s", nombre, e)
             return None
         finally:
             if con:
@@ -115,6 +118,11 @@ class dbProducto:
             )
             con.commit()
             return True
+        except Exception as e:
+            if con:
+                con.rollback()
+            logger.error("Error insertar producto '%s': %s", nombre, e)
+            raise
         finally:
             if con:
                 con.close()
@@ -136,6 +144,11 @@ class dbProducto:
             )
             con.commit()
             return True
+        except Exception as e:
+            if con:
+                con.rollback()
+            logger.error("Error editar producto ID=%s: %s", idp, e)
+            raise
         finally:
             if con:
                 con.close()
@@ -152,7 +165,9 @@ class dbProducto:
             con.commit()
             return cursor.rowcount > 0
         except Exception as e:
-            print("Error eliminar producto:", e)
+            if con:
+                con.rollback()
+            logger.error("Error eliminar producto ID=%s: %s", idp, e)
             return False
         finally:
             if con:
@@ -166,7 +181,7 @@ class dbProducto:
             cursor.execute("SELECT id, nombre FROM proveedores ORDER BY nombre ASC")
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener_proveedores:", e)
+            logger.error("Error obtener_proveedores: %s", e)
             return []
         finally:
             if con:
@@ -183,7 +198,7 @@ class dbProducto:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener_productos:", e)
+            logger.error("Error obtener_productos: %s", e)
             return []
         finally:
             if con:
@@ -200,7 +215,7 @@ class dbProducto:
                 return int(datos["max_id"])
             return 0
         except Exception as e:
-            print("Error getMaxID productos:", e)
+            logger.error("Error getMaxID productos: %s", e)
             return 0
         finally:
             if con:

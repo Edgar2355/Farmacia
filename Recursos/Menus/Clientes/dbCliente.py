@@ -1,4 +1,7 @@
 from ...conexion import conectar
+from ...Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.clientes")
 
 
 class dbCliente:
@@ -13,7 +16,7 @@ class dbCliente:
             cursor.execute("SELECT * FROM clientes ORDER BY id ASC")
             return cursor.fetchall()
         except Exception as e:
-            print("Error obtener_todos clientes:", e)
+            logger.error("Error obtener_todos clientes: %s", e)
             return []
         finally:
             if con:
@@ -42,7 +45,7 @@ class dbCliente:
             )
             return cursor.fetchall()
         except Exception as e:
-            print("Error buscar_por_texto clientes:", e)
+            logger.error("Error buscar_por_texto clientes: %s", e)
             return []
         finally:
             if con:
@@ -59,7 +62,7 @@ class dbCliente:
             cursor.execute(sql, (id_cliente,))
             return cursor.fetchone()
         except Exception as e:
-            print("Error buscar cliente:", e)
+            logger.error("Error buscar cliente ID=%s: %s", id_cliente, e)
             return None
         finally:
             if con:
@@ -80,7 +83,9 @@ class dbCliente:
             con.commit()
             return True
         except Exception as e:
-            print("Error insertar cliente:", e)
+            if con:
+                con.rollback()
+            logger.error("Error insertar cliente '%s': %s", nombre, e)
             return False
         finally:
             if con:
@@ -102,7 +107,9 @@ class dbCliente:
             con.commit()
             return True
         except Exception as e:
-            print("Error actualizar cliente:", e)
+            if con:
+                con.rollback()
+            logger.error("Error actualizar cliente ID=%s: %s", id_cliente, e)
             return False
         finally:
             if con:
@@ -120,7 +127,9 @@ class dbCliente:
             con.commit()
             return cursor.rowcount > 0
         except Exception as e:
-            print("Error eliminar cliente:", e)
+            if con:
+                con.rollback()
+            logger.error("Error eliminar cliente ID=%s: %s", id_cliente, e)
             return False
         finally:
             if con:

@@ -8,7 +8,11 @@ from google.genai import types
 
 from .dbVenta import dbVenta
 from ... import estilo
-from ...Servicios.validaciones import validar_entero_positivo, calcular_descuento_y_puntos
+from ...Servicios.validaciones import (
+    validar_entero_positivo,
+    calcular_descuento_y_puntos,
+    es_cliente_publico_general,
+)
 
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "Gemini_api.env"))
 load_dotenv()
@@ -273,21 +277,30 @@ class VentaView(tk.Toplevel):
     def mostrar_puntos_cliente(self, event=None):
         nombre = self.combo_cliente.get()
         self.puntos_cliente_actual = 0
+        self.cliente_es_publico_general = False
         for c in self.lista_clientes:
             if c["nombre"] == nombre:
-                self.puntos_cliente_actual = int(c.get("puntos") or 0)
-                if self.puntos_cliente_actual >= 50:
+                self.cliente_es_publico_general = es_cliente_publico_general(c)
+                if self.cliente_es_publico_general:
                     self.lbl_puntos_cliente.config(
-                        text=f"Puntos: {self.puntos_cliente_actual} (¡Aplica 10% de Descuento!)",
-                        bg="#dcfce7",
-                        fg="#166534",
+                        text="Público en General (No acumula ni canjea puntos)",
+                        bg="#f1f5f9",
+                        fg="#475569",
                     )
                 else:
-                    self.lbl_puntos_cliente.config(
-                        text=f"Puntos: {self.puntos_cliente_actual} (+2 pts por cada $100 | 50 pts = 10% desc.)",
-                        bg="#dbeafe",
-                        fg="#1e3a8a",
-                    )
+                    self.puntos_cliente_actual = int(c.get("puntos") or 0)
+                    if self.puntos_cliente_actual >= 50:
+                        self.lbl_puntos_cliente.config(
+                            text=f"Puntos: {self.puntos_cliente_actual} (¡Aplica 10% de Descuento!)",
+                            bg="#dcfce7",
+                            fg="#166534",
+                        )
+                    else:
+                        self.lbl_puntos_cliente.config(
+                            text=f"Puntos: {self.puntos_cliente_actual} (+2 pts por cada $100 | 50 pts = 10% desc.)",
+                            bg="#dbeafe",
+                            fg="#1e3a8a",
+                        )
                 break
         self.actualizarTotal()
 
@@ -517,11 +530,19 @@ class VentaView(tk.Toplevel):
             producto = self.ventas_tree.item(item, "values")
             subtotal += float(producto[-1])
 
-        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(self.puntos_cliente_actual, subtotal)
+        es_pub_gen = getattr(self, "cliente_es_publico_general", False)
+        descuento, nuevos_puntos, total_final = calcular_descuento_y_puntos(
+            self.puntos_cliente_actual, subtotal, es_publico_general=es_pub_gen
+        )
         self.total_final_actual = total_final
         porcentaje_txt = "10%" if descuento > 0 else "0%"
-        pts_ganar = max(0, nuevos_puntos - self.puntos_cliente_actual) if descuento == 0 else 0
-        pts_txt = f"   |   Puntos a ganar: +{pts_ganar} pts" if descuento == 0 else "   |   Canje de puntos aplicado"
+        if es_pub_gen:
+            pts_txt = "   |   Público en General (sin puntos)"
+        elif descuento > 0:
+            pts_txt = "   |   Canje de puntos aplicado"
+        else:
+            pts_ganar = max(0, nuevos_puntos - self.puntos_cliente_actual)
+            pts_txt = f"   |   Puntos a ganar: +{pts_ganar} pts"
         self.lbl_resumen_desglose.config(
             text=f"Subtotal: ${subtotal:.2f}   |   Descuento ({porcentaje_txt}): -${descuento:.2f}{pts_txt}"
         )
@@ -628,6 +649,7 @@ class VentaView(tk.Toplevel):
         self.txt_recibido.delete(0, END)
         self.cmb_forma_pago.set(FORMAS_PAGO_SAT[0])
         self.puntos_cliente_actual = 0
+        self.cliente_es_publico_general = False
         self.lbl_puntos_cliente.config(text="Puntos acumulados: 0", bg="#dbeafe", fg="#1e3a8a")
         self.txt_cantidad.delete(0, END)
         self.ent_stock.config(state="normal")

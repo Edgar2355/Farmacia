@@ -1,4 +1,5 @@
 @echo off
+setlocal enabledelayedexpansion
 chcp 65001 > nul
 title Sistema Farmacia CUCEI
 
@@ -35,11 +36,18 @@ if exist "%VENV_DIR%" (
 echo [1/3] Creando entorno virtual "%VENV_DIR%"...
 echo Por favor, espere un momento...
 
-:: Preferir Python 3.13 si esta disponible mediante py launcher, o usar python del PATH
-py -3.13 --version > nul 2>&1
-if not errorlevel 1 (
-    py -3.13 -m venv "%VENV_DIR%"
-) else (
+:: Preferir Python 3.13 / 3.12 / 3.11 mediante py launcher, o usar python del PATH
+set "VENV_CREADO=0"
+for %%V in (3.13 3.12 3.11) do (
+    if "!VENV_CREADO!"=="0" (
+        py -%%V --version > nul 2>&1
+        if not errorlevel 1 (
+            py -%%V -m venv "%VENV_DIR%"
+            set "VENV_CREADO=1"
+        )
+    )
+)
+if not exist "%VENV_PY%" (
     python -m venv "%VENV_DIR%"
 )
 

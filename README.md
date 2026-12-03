@@ -28,7 +28,7 @@ Aplicación de escritorio multi-sucursal desarrollada en **Python (Tkinter/ttk)*
 - **Centro de Reportes y Corte de Caja**:
   - Corte de Caja diario con filtro por rango de fechas (`Desde` / `Hasta`), 7 reportes analíticos y exportación a CSV.
 - **Calidad de Software (SQA)**:
-  - Logger rotativo (`logs/farmacia.log`), 20 pruebas unitarias automatizadas (`unittest`) y pipeline CI en GitHub Actions (Windows + Ubuntu).
+  - Logger rotativo (`logs/farmacia.log`), 28 pruebas unitarias automatizadas (`unittest`), auto-inicialización de carpetas/BD local y pipeline CI en GitHub Actions (Windows + Ubuntu).
 
 ---
 

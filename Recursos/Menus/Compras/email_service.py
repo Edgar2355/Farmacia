@@ -6,6 +6,10 @@ from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
 from email import encoders
 
+from ...Servicios.logger import obtener_logger
+
+logger = obtener_logger("farmacia.email")
+
 try:
     from dotenv import load_dotenv
     load_dotenv()
@@ -19,6 +23,12 @@ SMTP_PASS = os.getenv("SMTP_PASSWORD", "")
 
 
 def _enviar_mensaje_smtp(destinatario, msg):
+    if not SMTP_PASS:
+        logger.warning(
+            "Envío de correo omitido hacia %s: SMTP_PASSWORD no configurado en .env.",
+            destinatario,
+        )
+        return False
     servidor = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15)
     servidor.ehlo()
     servidor.starttls()
@@ -26,6 +36,7 @@ def _enviar_mensaje_smtp(destinatario, msg):
     servidor.login(SMTP_USER, SMTP_PASS)
     servidor.sendmail(SMTP_USER, destinatario, msg.as_string())
     servidor.quit()
+    return True
 
 
 def enviar_factura(destinatario, asunto, mensaje, archivo_pdf, async_send=True):
@@ -53,10 +64,10 @@ def enviar_factura(destinatario, asunto, mensaje, archivo_pdf, async_send=True):
                 )
                 msg.attach(parte)
 
-            _enviar_mensaje_smtp(destinatario, msg)
-            print(f"Correo con factura enviado correctamente a {destinatario}")
+            if _enviar_mensaje_smtp(destinatario, msg):
+                logger.info("Correo con factura enviado correctamente a %s.", destinatario)
         except Exception as e:
-            print("Error enviando correo de factura:", e)
+            logger.error("Error enviando correo de factura a %s: %s", destinatario, e)
 
     if async_send:
         threading.Thread(target=_tarea, daemon=True).start()
@@ -86,10 +97,10 @@ def enviar_correo_proveedor(destinatario, productos, direccion, async_send=True)
             cuerpo += "Agradecemos su pronta atención y colaboración."
 
             msg.attach(MIMEText(cuerpo, "plain", "utf-8"))
-            _enviar_mensaje_smtp(destinatario, msg)
-            print(f"Correo enviado al proveedor ({destinatario}) correctamente")
+            if _enviar_mensaje_smtp(destinatario, msg):
+                logger.info("Correo de pedido enviado al proveedor (%s) correctamente.", destinatario)
         except Exception as e:
-            print("Error enviando correo al proveedor:", e)
+            logger.error("Error enviando correo al proveedor (%s): %s", destinatario, e)
 
     if async_send:
         threading.Thread(target=_tarea, daemon=True).start()

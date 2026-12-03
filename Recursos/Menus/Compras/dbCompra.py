@@ -154,6 +154,15 @@ class dbCompra:
                 )
                 producto_para_factura.append(producto)
 
+                # Bloqueo pesimista FOR UPDATE y validación de existencia en la sucursal activa
+                cursor.execute(
+                    "SELECT id FROM productos WHERE id = %s AND sucursal_id = %s FOR UPDATE",
+                    (id_producto, suc["id"]),
+                )
+                if not cursor.fetchone():
+                    con.rollback()
+                    return False, f"Producto ID {id_producto} ('{nom_prod}') no encontrado en esta sucursal."
+
                 cursor.execute(
                     """
                     UPDATE productos

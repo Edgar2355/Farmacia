@@ -86,7 +86,7 @@ Farmacia-main/
 │   ├── Ventas/
 │   └── Compras/
 ├── tests/
-│   └── test_calidad_farmacia.py               # Suite de 12 pruebas unitarias automatizadas
+│   └── test_calidad_farmacia.py               # Suite de 28 pruebas unitarias automatizadas
 └── Recursos/
     ├── conexion.py                            # Gestor de conexión a MySQL parametrizable por .env
     ├── estilo.py                              # Sistema de diseño UI/UX, paleta y barra de navegación
@@ -115,7 +115,7 @@ Farmacia-main/
         │   ├── proveedor_view.py              # Vista CRUD de proveedores
         │   └── dbproveedor.py                 # DAO de proveedores
         ├── Reportes/
-        │   ├── reportes_view.py               # Centro de 6 reportes estadísticos + exportación CSV
+        │   ├── reportes_view.py               # Centro de 7 reportes estadísticos (Corte de Caja) + CSV
         │   └── dbReportes.py                  # Consultas analíticas SQL agrupadas
         ├── Sucursales/
         │   ├── Sucursales_view.py             # Vista CRUD de sucursales
@@ -182,14 +182,15 @@ La base de datos `dbfarmacia` en MySQL / MariaDB está compuesta por **8 tablas 
 - Al seleccionar una factura en la tabla superior, la tabla inferior despliega los productos, cantidades y montos de ese folio.
 - Incluye botón directo para abrir la carpeta local de archivos PDF en el Explorador de Windows.
 
-### 5.6 Centro de Reportes y Exportación a CSV (`reportes_view.py`, `dbReportes.py`)
-Incluye **6 reportes analíticos** y exportación directa a archivo **CSV (compatible con Excel con codificación `utf-8-sig`)**:
-1. **Clientes por Ciudad**
-2. **Ventas por Fecha (N° de Tickets e Ingresos)**
-3. **Compras por Fecha (N° de Órdenes y Egresos)**
-4. **Facturas con Mayores Ventas (Agrupadas por Folio y Cliente)**
-5. **Productos Más Vendidos (Ranking por Unidades e Ingresos)**
-6. **Alerta de Stock Crítico ($\le 5$ unidades)**
+### 5.6 Centro de Reportes, Corte de Caja y Exportación a CSV (`reportes_view.py`, `dbReportes.py`)
+Incluye **7 reportes analíticos** con filtro por rango de fechas (`Desde` / `Hasta`) y exportación directa a archivo **CSV (compatible con Excel con codificación `utf-8-sig`)**:
+1. **Corte de Caja (Balance Diario de Ingresos vs. Egresos y `TOTAL PERIODO`)**
+2. **Clientes por Ciudad**
+3. **Ventas por Fecha (N° de Tickets e Ingresos)**
+4. **Compras por Fecha (N° de Órdenes y Egresos)**
+5. **Facturas con Mayores Ventas (Agrupadas por Folio y Cliente)**
+6. **Productos Más Vendidos (Ranking por Unidades e Ingresos)**
+7. **Alerta de Stock Crítico ($\le 5$ unidades)**
 
 ---
 
@@ -202,7 +203,7 @@ El módulo `Recursos/Menus/Ventas/factura.py` genera documentos PDF con el está
   - Si el cliente cuenta con RFC válido (12 o 13 caracteres), se incluye su RFC, Régimen Fiscal (`612` o `601`), Domicilio Fiscal (C.P.) y Uso del CFDI (`G03 - Gastos en general`).
   - Si no cuenta con RFC, se emite con el RFC genérico oficial del SAT para público en general (`XAXX010101000`), Régimen `616 - Sin obligaciones fiscales` y Uso `S01 - Sin efectos fiscales`.
 - **Conceptos Estructurados**: `ClaveProdServ` (`51101500`), `Cantidad`, `ClaveUnidad` (`H87 - Pieza`), `Descripción`, `Valor Unitario (Base)`, `Objeto de Impuesto` (`02 - Sí objeto de impuesto`), `Impuesto` (`002 - IVA`) e `Importe`.
-- **Desglose Fiscal y Letra**: Conversión automática del total a **Importe con Letra en Pesos Mexicanos (`M.N.`)**, Subtotal Base, Descuento, **IVA Trasladado (Tasa 0.160000 / 16%)** y Total.
+- **Desglose Fiscal y Letra**: Conversión automática del total a **Importe con Letra en Pesos Mexicanos (`M.N.`)**, Subtotal Base, Descuento, diferenciación real **Tasa 0% IVA para Medicamentos** (Art. 2-A LIVA) y **IVA 16% para Higiene, Bebidas, Snacks y Otros**, Forma de Pago SAT real y Total.
 - **Timbre Fiscal Digital (TFD)**: Folio Fiscal **UUID v4**, Fecha/Hora de Certificación ISO-8601, **Código QR vectorial de verificación SAT**, **Sello Digital del CFDI**, **Sello Digital del SAT** y **Cadena Original del Complemento de Certificación Digital del SAT**.
 
 ---
@@ -238,43 +239,35 @@ Haz doble clic sobre **`Ejecutable.bat`**. El script realiza automáticamente:
 
 ## 8. Manual de Usuario y Flujo de Navegación UX
 
-### Credenciales de Acceso
-| Usuario | Contraseña | Rol | Alcance |
-| :--- | :--- | :--- | :--- |
-| **`admin`** | **`123`** | Admin Maestro | Funciona en cualquier sucursal seleccionada |
-| **`prueba`** | **`123`** | Administrador | Asignado a la Sucursal 1 |
-| **`prueba2`** | **`1234`** | Administrador | Asignado a la Sucursal 2 |
+### Acceso Seguro y Primer Inicio
+- Por seguridad (**CWE-798**), no existen credenciales maestras embebidas activas en producción.
+- Al iniciar por primera vez sobre un servidor MySQL local sin base de datos, el sistema crea automáticamente `dbfarmacia` a partir de `Base de datos farmacia (plantilla).sql`, genera las carpetas operativas (`Facturas/`, `logs/`) y abre el asistente guiado **Crear Primer Administrador** con cifrado `SHA-256`.
+- El sistema bloquea automáticamente la eliminación del último usuario con rol `Administrador`/`Admin`.
 
 ### Atajos de Teclado y Navegación Rápida
-- **Ventana Completa Automática**: Todas las secciones se abren maximizadas para aprovechar toda la pantalla.
-- **Barra Superior de Navegación Rápida**: Dentro de cualquier módulo encontrarás en la parte superior los botones de todas las pestañas disponibles para saltar directamente de una sección a otra sin regresar al menú.
-- **`Enter`**:
-  - En Login: Avanza de Usuario a Contraseña e inicia sesión.
-  - En Ventas y Compras: Estando en el campo *Cantidad*, agrega inmediatamente el producto al carrito.
-- **`Supr` (`Delete`)**: En las tablas de carrito de Ventas y Compras, elimina el producto seleccionado.
-- **`Esc`**: Cierra la pestaña actual y regresa al Menú Principal.
+- **Ventana Completa Automática**: Todas las secciones se abren maximizadas en Windows y Linux.
+- **Barra Superior y 20 Atajos Globales**: Navega con `F1`–`F9`, abre la guía de atajos con `F12`, configura Pinggy/BD con `Ctrl+P` y opera cada módulo con `Ctrl+F`, `Ctrl+S`, `Ctrl+L`, `Ctrl+G`, `Ctrl+I`, `Ctrl+O`, `Ctrl+E`, `Enter`, `Supr` y `Esc`. Consulta el detalle completo en [MANUAL_DE_USUARIO.md](MANUAL_DE_USUARIO.md).
 
 ---
 
 ## 9. Aseguramiento de Calidad de Software (SQA) y Pruebas Unitarias
 
-El proyecto cuenta con una suite de **12 pruebas unitarias automatizadas** en `tests/test_calidad_farmacia.py` construida con `unittest` y `unittest.mock`, que verifica:
+El proyecto cuenta con una suite de **28 pruebas unitarias automatizadas** en `tests/test_calidad_farmacia.py` construida con `unittest` y `unittest.mock`, que verifica:
 
 1. **Validaciones de Entrada (`TestValidaciones`)**:
    - Números enteros positivos y manejo de cero en stock vs. cantidades de venta.
    - Números decimales positivos y redondeo a 2 decimales en precios.
    - Formato de correo electrónico y longitud de teléfonos (7 a 15 dígitos).
-   - Regla de negocio de puntos de fidelidad (descuento del 10% con $\ge 50$ puntos y acumulación de +10 puntos en compras $> \$500$).
-2. **Persistencia y Codificación de Configuración (`TestContextoSucursal`)**:
-   - Lectura y escritura de `sucursal.json` con IDs de múltiples dígitos.
-   - Recuperación automática ante archivos codificados en `Latin-1 / CP1252` con caracteres acentuados y normalización a `UTF-8`.
-3. **Integridad de DAOs y Seguridad (`TestDAOsYSeguridad`)**:
-   - Hash determinista `SHA-256` compatible con columnas `VARCHAR(50)`.
-   - Verificación de que `dbSucursal.eliminar()` ejecute `DELETE FROM sucursales`.
-   - Verificación de que `dbProducto.insertar()` inyecte el `sucursal_id` activo.
-   - Verificación de que `DBProveedor.insertar()` persista el campo `direccion`.
-4. **Generación de Comprobantes Fiscales CFDI 4.0 (`TestGeneracionFacturasPDF`)**:
-   - Generación sin errores y sin bloqueo de interfaz gráfica de los PDFs de venta (con datos fiscales de cliente) y de compra.
+   - Regla de negocio de puntos de fidelidad (+2 puntos por cada `$100.00` MXN de compra, canje del 10% con $\ge 50$ puntos y exclusión de `Público en General`).
+2. **Persistencia, Red Pinggy y Arranque Automático (`TestContextoYConexion`)**:
+   - Versión `1.0.0`, logger rotativo y registro de los 20 atajos globales y por módulo.
+   - Lectura/escritura de `sucursal.json` con recuperación `Latin-1 / CP1252` a `UTF-8`.
+   - Parseo de túneles Pinggy (`tcp://...`), timeout remoto de `20s`, reintento automático SSL ante error `2013`, creación automática de carpetas y auto-importación de BD ante error `1049`.
+3. **Integridad de DAOs, Transacciones ACID y Seguridad (`TestDAOsTransaccionesYSeguridad`)**:
+   - Hash `SHA-256` compatible con `VARCHAR(50)`, migración transparente de contraseñas legacy y bloqueo de borrado del último Administrador.
+   - `DELETE FROM sucursales`, inyección de `sucursal_id` en productos, dirección en proveedores, rollback ACID en ventas y compras (`FOR UPDATE`), corte de caja, reimpresión CFDI y protección SMTP sin contraseña.
+4. **Generación de Comprobantes Fiscales CFDI 4.0 (`TestGeneracionFacturasCFDI`)**:
+   - Desglose fiscal diferenciado (0% IVA Medicamentos vs. 16% otros) y generación real de PDFs de venta y compra con **0 `DeprecationWarning`**.
 
 ### Cómo ejecutar las pruebas unitarias
 Desde la terminal en la raíz del proyecto:
